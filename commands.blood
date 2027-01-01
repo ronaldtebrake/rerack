@@ -65,9 +65,8 @@ fn describe(slot: Slot, screens: Vec<Display>) -> str {
             display = "${points(area.w)} × ${points(area.h)} display [$short]"
         }
     }
-    let site = if slot.tabs.is_empty() { "" } else { "  ${slot.tabs.len()} tabs" }
     let state = if slot.minimized { "  (minimized)" } else { "" }
-    "  ${slot.bundle} → $display  ${points(f.w)} × ${points(f.h)} at (${points(f.x)}, ${points(f.y)})$state$site"
+    "  ${slot.bundle} → $display  ${points(f.w)} × ${points(f.h)} at (${points(f.x)}, ${points(f.y)})$state"
 }
 
 @derive(std.Json)
@@ -75,9 +74,6 @@ priv struct LayoutInfo {
     name: str
     windows: u64
     displays: u64
-    tabs: bool
-    tab_count: u64
-    revision: str
     apps: u64
     unavailable: bool = false
 }
@@ -117,8 +113,7 @@ priv fn layout_details(store: Store, names: Vec<str>) -> Vec<LayoutInfo>
         let item: Option<Layout> = try load_named(store, name)
         let .Some(layout) = item else {
             rows.push(LayoutInfo {
-                name: name.clone(), windows: 0, displays: 0, tabs: false,
-                tab_count: 0, revision: "", apps: 0, unavailable: true
+                name: name.clone(), windows: 0, displays: 0, apps: 0, unavailable: true
             })
             continue
         }
@@ -126,9 +121,6 @@ priv fn layout_details(store: Store, names: Vec<str>) -> Vec<LayoutInfo>
             name: name.clone()
             windows: layout.windows.len()
             displays: layout.displays.len()
-            tabs: layout.tabs
-            tab_count: saved_tab_count(layout)
-            revision: tab_revision(layout)
             apps: layout.apps.len()
         })
     }
@@ -149,15 +141,9 @@ fn inspect(store: Store, opts: Options) needs { Mac, std.sys.Fs, std.sys.Stdio }
         else { for name in names { print_line(name)? } }
     } else {
         let layout = load_named(store, opts.name)?
-        if opts.json {
-            layout.encrypted_tabs = .None
-            for i in 0..layout.windows.len() { layout.windows[i].tabs.clear() }
-            print_line(std.json.encode(layout))?
-        }
+        if opts.json { print_line(std.json.encode(layout))? }
         else {
             print_line(opts.name)?
-            if layout.encrypted_tabs is .Some(data) { print_line("  ${data.count} encrypted Chrome tabs")? }
-            if plain_tab_count(layout) > 0 { print_line("  Unencrypted tabs. Use 'rerack protect NAME' if you trust this layout.")? }
             for w in layout.windows { print_line(describe(w, layout.displays))? }
             for app in layout.apps { print_line("  $app (reopen app)")? }
         }
@@ -201,14 +187,8 @@ fn permissions(opts: Options, simulated: bool)
 }
 
 fn change_layout(store: Store, opts: Options)
-    needs { Mac, Browser, Spaces, Screens, Trust, TabKey, std.Unsafe, std.sys.Fs, std.sys.Stdio, std.sys.Random } fails { Problem, std.sys.IoError } {
+    needs { Mac, Spaces, Screens, Trust, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { Problem, std.sys.IoError } {
     if builtin(store, opts.name) { fail Problem { text: "Built-in demo layouts are read-only." } }
-    if opts.action == "protect" {
-        if store.simulated { fail Problem { text: "The demo does not use Keychain." } }
-        let count = protect_existing(store.layouts, opts.name)?
-        print_line("Encrypted $count Chrome tabs in '${opts.name}'.")?
-        return
-    }
     if opts.action == "delete" {
         remove_layout(store.layouts, opts.name)?
         print_line("Deleted '${opts.name}'.")?
@@ -222,22 +202,6 @@ fn change_layout(store: Store, opts: Options)
                else { inventory(screens, opts.apps, true)? }
     defer release_snapshot(snap)
     let layout = capture_layout(snap, opts.apps, true)?
-    layout.tabs = opts.tabs
-    let tabs: u64 = 0
-    let empty: u64 = 0
-    if opts.tabs && !store.simulated {
-        for i in 0..layout.windows.len() {
-            if layout.windows[i].bundle != CHROME_ID { continue }
-            let urls = chrome_tabs(snap.keys[i].pid, layout.windows[i].rect)
-            if urls.is_empty() { empty += 1 }
-            tabs += urls.len()
-            if tabs > MAX_TABS {
-                fail Problem { text: "A layout can save at most $MAX_TABS web tabs. Close some tabs or save without them." }
-            }
-            layout.windows[i].tabs = move urls
-        }
-        if tabs > 0 { layout = protect_tabs(opts.name, layout)? }
-    }
     save_layout(store.layouts, opts.name, layout)?
     let windows = if layout.windows.len() == 1 { "1 window" } else { "${layout.windows.len()} windows" }
     let screens_used = if layout.displays.len() == 1 { "1 display" } else { "${layout.displays.len()} displays" }
@@ -248,9 +212,6 @@ fn change_layout(store: Store, opts: Options)
     }
     if layout.apps.len() == 1 { note.push(" · 1 app to reopen") }
     else if !layout.apps.is_empty() { note.push(" · ${layout.apps.len()} apps to reopen") }
-    if opts.tabs { note.push(" · $tabs Chrome tabs") }
-    if empty == 1 { note.push(" · 1 window without saved tabs") }
-    if empty > 1 { note.push(" · $empty windows without saved tabs") }
     print_line("Saved '${opts.name}' · $windows on $screens_used$note")?
 }
 

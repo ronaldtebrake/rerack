@@ -2,17 +2,14 @@ Package {
     name: "rerack"
     entry: "rerack.main"
     version: "0.1.0"
-    caps: [.Env, .Fs, .Stdio, .Clock, .Random]
+    caps: [.Env, .Fs, .Stdio, .Clock]
     ffi: Ffi {
         symbols: [
-            "SecItemCopyMatching", "SecItemAdd", "CFDataCreate", "CFDataGetTypeID", "CFDataGetLength", "CFDataGetBytes",
             "NSFileManager", "defaultManager", "attributesOfItemAtPath:error:", "fileOwnerAccountID", "geteuid",
-            "classForScriptingClass:", "alloc", "initWithProperties:",
             "AXUIElementPerformAction", "CGMainDisplayID", "CGDisplayBounds", "CFNumberGetTypeID",
             "CGSMainConnectionID", "CGSCopyManagedDisplaySpaces", "CGSCopyWindowsWithOptionsAndTags",
             "_AXUIElementGetWindow", "unsignedLongLongValue",
-            "SBApplication", "applicationWithProcessIdentifier:", "setTimeout:", "windows", "get",
-            "bounds", "mode", "tabs", "URL", "numberWithBool:",
+            "numberWithBool:",
             "NSAutoreleasePool", "new", "drain",
             "CFUUIDCreateFromString", "NSMutableArray", "addObject:", "NSNumber",
             "numberWithInt:", "CGRectCreateDictionaryRepresentation", "release",
@@ -39,7 +36,7 @@ Package {
             "CFUUIDCreateString", "CGWindowListCopyWindowInfo", "CGRectMakeWithDictionaryRepresentation"
         ]
         macos: Link { frameworks: [
-            "AppKit", "Foundation", "CoreFoundation", "ApplicationServices", "CoreGraphics", "ColorSync", "ScriptingBridge", "Security"
+            "AppKit", "Foundation", "CoreFoundation", "ApplicationServices", "CoreGraphics", "ColorSync"
         ] }
     }
     toolchain: "0.0.28"

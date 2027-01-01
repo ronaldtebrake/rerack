@@ -4,5 +4,5 @@ import { createClient } from "./bridge";
 
 export const {
   listLayouts, listApps, allowApp, saveLayout,
-  restoreLayout, previewLayout, undoLayout, deleteLayout, protectLayout,
+  restoreLayout, previewLayout, undoLayout, deleteLayout,
 } = createClient(join(environment.assetsPath, "rerack"));

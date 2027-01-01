@@ -1,14 +1,10 @@
 import { execFile } from "node:child_process";
 
-type SaveOptions = { overwrite?: boolean; tabs?: boolean };
 export type LayoutInfo = {
   name: string;
   windows: number;
   apps: number;
   displays: number;
-  tabs: boolean;
-  tab_count: number;
-  revision: string;
   unavailable: boolean;
 };
 export type AppInfo = { bundle: string; allowed: boolean; hidden: boolean; status: string };
@@ -18,8 +14,6 @@ export type Preview = {
   name: string;
   moves: Slot[];
   unchanged: number;
-  tab_count: number;
-  revision: string;
   reopen: string[];
   skipped: string[];
   displays: { id: string; area: Frame }[];
@@ -56,11 +50,9 @@ export function createClient(binary: string) {
     listLayouts: () => json<LayoutInfo[]>(["list", "--json", "--details"]),
     listApps: () => json<AppInfo[]>(["apps", "--json"]),
     allowApp: (bundle: string) => run(["allow", "--", bundle]),
-    protectLayout: (name: string) => run(["protect", "--", name]),
-    saveLayout: (name: string, { overwrite, tabs }: SaveOptions = {}) =>
-      run(["save", ...(overwrite ? ["--force"] : []), ...(tabs ? ["--tabs"] : []), "--", name]),
-    restoreLayout: (name: string, confirmedRevision?: string) =>
-      run(["restore", ...(confirmedRevision ? ["--tabs", "--revision", confirmedRevision] : []), "--", name]),
+    saveLayout: (name: string, { overwrite = false }: { overwrite?: boolean } = {}) =>
+      run(["save", ...(overwrite ? ["--force"] : []), "--", name]),
+    restoreLayout: (name: string) => run(["restore", "--", name]),
     previewLayout: (name: string) =>
       json<Preview>(["restore", "--dry-run", "--json", "--", name], true),
     undoLayout: () => run(["undo"]),

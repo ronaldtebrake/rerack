@@ -70,48 +70,19 @@ priv fn valid_layout(layout: Layout) -> bool {
         if !layout_app(app) || apps.contains(app) { return false }
         apps.push(app.clone())
     }
-    if saved_tab_count(layout) > MAX_TABS { return false }
-    if layout.encrypted_tabs is .Some(data) {
-        if !layout.tabs || !layout.workspace || data.count == 0 || data.nonce.len() != 16 || data.payload.len() < 24 ||
-           plain_tab_count(layout) != 0 { return false }
-        let chrome = for slot in layout.windows { if slot.bundle == CHROME_ID { break true } } else { false }
-        if !chrome { return false }
-    }
     for slot in layout.windows {
         if !layout_app(slot.bundle) || !ids.contains(slot.display) || !valid(slot.rect) {
             return false
         }
         if apps.contains(slot.bundle) || (!slot.space.is_empty() && !valid_identifier(slot.space)) { return false }
-        if !slot.tabs.is_empty() && (!layout.tabs || slot.bundle != CHROME_ID) { return false }
-        let bytes: u64 = 0
-        for url in slot.tabs {
-            if !valid_tab(url) { return false }
-            bytes += url.len() + 1
-        }
-        if bytes > 524288 { return false }
     }
     true
-}
-
-test "only opted-in Chrome windows may store tab URLs" {
-    let layout = stored_example()
-    layout.windows[0].tabs = ["https://example.org/private?q=abc#def"]
-    assert !valid_layout(layout)
-    layout.tabs = true
-    assert !valid_layout(layout)
-    layout.windows[0].bundle = CHROME_ID
-    assert valid_layout(layout)
-    for s in ["https://admin:x@example.org/", "file:///Users", "--new-window"] {
-        layout.windows[0].tabs = [s.clone()]
-        assert !valid_layout(layout)
-    }
 }
 
 priv fn valid_journal(journal: Journal) -> bool {
     let count = journal.before.windows.len()
     // Undo can only reposition identified windows. It cannot reopen apps or URLs.
     if count == 0 || journal.before.workspace != journal.after.workspace ||
-       journal.before.tabs || journal.after.tabs ||
        !journal.before.apps.is_empty() || !journal.after.apps.is_empty() { return false }
     if journal.before.workspace && journal.keys.len() != count { return false }
     if !journal.keys.is_empty() && journal.keys.len() != count { return false }
@@ -167,7 +138,7 @@ priv fn create_directory(root: str) needs { Mac, std.sys.Fs } fails { std.sys.Io
     }
 }
 
-// Bound both layout reads and writes, including optional browser data.
+// Bound layout and undo files before decoding or writing.
 priv const MAX_FILE_SIZE: u64 = 4194304
 
 priv fn write_file<T: std.Json>(root: str, path: str, file: T) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
@@ -202,8 +173,7 @@ priv fn read_file<T: std.Json>(root: str, path: str) -> T needs { Mac, std.sys.F
 
 pub fn save_layout(root: str, name: str, layout: Layout) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
     let path = layout_path(root, name)?
-    // Never serialize raw URLs, including to a temporary file.
-    if plain_tab_count(layout) != 0 || !valid_layout(layout) { fail std.sys.io(.Invalid, path) }
+    if !valid_layout(layout) { fail std.sys.io(.Invalid, path) }
     write_file(root, path, LayoutFile { version: 1, layout: layout.clone() })?
 }
 
@@ -322,6 +292,34 @@ test "named layouts save, list in order, and delete independently" {
     }
 }
 
+test "loading a snapshot keeps Chrome geometry and discards all browser data without rewriting it" {
+    provide { Mac, std.sys.MemFs } {
+        let root = "/layouts"
+        let path = "/layouts/work.json"
+        let layout = stored_example()
+        layout.workspace = true
+        layout.windows[0].bundle = CHROME_ID
+        layout.windows[0].space = "three"
+        save_layout(root, "work", layout)?
+        let clean = std.sys.Fs.read_text(path)?
+        assert !clean.contains("tabs")
+        let empty = clean.replace("\"workspace\":", "\"tabs\": false, \"encrypted_tabs\": null, \"workspace\":")
+                         .replace("\"space\":", "\"tabs\": [], \"space\":")
+        let populated = empty.replace("\"tabs\": false", "\"tabs\": true")
+        let sealed = populated.replace("null", "{\"count\":1,\"nonce\":\"AAAAAAAAAAAAAAAA\",\"payload\":\"BBBBBBBBBBBBBBBBBBBBBBBB\"}")
+        let plain = populated.replace("\"tabs\": []", "\"tabs\": [\"https://example.org/private\"]")
+        for original in [empty, sealed, plain] {
+            assert original.contains("\"encrypted_tabs\"") && original.contains("\"tabs\": [")
+            std.sys.write_text(path, original)?
+            let loaded = load_layout(root, "work")?
+            assert std.json.encode(loaded) == std.json.encode(layout)
+            assert std.sys.Fs.read_text(path)? == original
+            save_layout(root, "copy", loaded)?
+            assert std.sys.Fs.read_text("/layouts/copy.json")? == clean
+        }
+    }
+}
+
 test "invalid writes leave the previous layout intact" {
     provide { Mac, std.sys.MemFs } {
         let root = "/layouts"
@@ -374,9 +372,6 @@ test "undo history can only describe moves of the same windows" {
     job.after.apps = ["com.example.AnotherApp"]
     assert !valid_journal(job)
     job.after.apps.clear()
-    job.before.tabs = true
-    assert !valid_journal(job)
-    job.before.tabs = false
     job.after.workspace = false
     assert !valid_journal(job)
     job.after.workspace = true
@@ -399,17 +394,6 @@ test "saved windows and app-only entries cannot target command hosts" {
         layout.windows[0].bundle = id.clone()
         assert !valid_layout(layout)
     }
-}
-
-test "limit web tabs across the entire layout before any restore" {
-    let layout = stored_example()
-    layout.tabs = true
-    layout.windows[0].bundle = CHROME_ID
-    layout.windows.push(layout.windows[0].clone())
-    for i in 0..MAX_TABS { layout.windows[i % 2].tabs.push("https://example.org/") }
-    assert saved_tab_count(layout) == MAX_TABS && valid_layout(layout)
-    layout.windows[1].tabs.push("https://example.org/more")
-    assert !valid_layout(layout)
 }
 
 test "undo journal rejects mismatched window lists" {

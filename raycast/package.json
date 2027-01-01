@@ -28,7 +28,7 @@
       "name": "save-layout",
       "title": "Save Window Layout",
       "subtitle": "Rerack",
-      "description": "Save windows across desktops and optionally remember Chrome tabs.",
+      "description": "Save open apps and window positions across desktops and displays.",
       "mode": "view"
     },
     {
@@ -55,7 +55,9 @@
     "typescript": "~5.9.3"
   },
   "scripts": {
-    "native": "cd .. && blood build --release -o raycast/assets/rerack",
+    "native": "cd .. && blood build --release -o raycast/assets/rerack && cp -R LICENSE ThirdParty raycast/assets/",
+    "presetup": "command -v blood >/dev/null || (echo 'Install Blood and add it to PATH. See https://github.com/anomalyco/blood#get-started' >&2 && exit 1)",
+    "setup": "npm ci --ignore-scripts --include=dev --engine-strict --no-audit --no-fund && npm run native && ray build -e dist --exit-on-error && echo 'Installed locally. Search for Rerack in Raycast.'",
     "prebuild": "npm run native",
     "build": "ray build -e dist -o dist",
     "predev": "npm run native",

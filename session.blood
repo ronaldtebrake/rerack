@@ -79,8 +79,6 @@ priv fn desktop_preview(name: str, job: Journal, live: Snapshot, undo: bool) -> 
     let .Some(actions) = choices else { fail Problem { text: "Cannot match this desktop arrangement." } }
     let moves = changes(live.layout, actions)
     let report = preview_report(name, live.layout, moves, actions.len() - moves.len(), [])
-    report.tab_count = saved_tab_count(job.after)
-    report.revision = tab_revision(job.after)
     let available = desktops()
     let needs_switch = !can_control(mission_host(), false)
     for i in unmet(job.after, actions) {
@@ -107,7 +105,6 @@ priv struct DesktopWork {
     actions: Vec<Placement>
 }
 
-// Keep a new Chrome window associated with the slot whose tabs it received.
 // Match existing windows first, then launch missing windows one at a time.
 priv fn fill_desktop(screens: Vec<Display>, saved: Layout, key: str, global: Layout, move current: Snapshot, move actions: Vec<Placement>) -> DesktopWork
     needs { Mac, Spaces, Screens, Trust, std.Unsafe, std.sys.Clock } {
@@ -152,7 +149,7 @@ priv fn fill_desktop(screens: Vec<Display>, saved: Layout, key: str, global: Lay
 }
 
 fn restore_desktops(store: Store, opts: Options, job: Journal, screens: Vec<Display>) -> u8
-    needs { Mac, Browser, Spaces, Screens, Trust, std.Unsafe, std.sys.Clock, std.sys.Stdio, std.sys.Fs }
+    needs { Mac, Spaces, Screens, Trust, std.Unsafe, std.sys.Clock, std.sys.Stdio, std.sys.Fs }
     fails { Problem, std.sys.IoError } {
     let undo = opts.action == "undo"
     if undo && !valid_journal(job) { fail Problem { text: "Invalid undo history." } }
@@ -165,14 +162,12 @@ fn restore_desktops(store: Store, opts: Options, job: Journal, screens: Vec<Disp
         if opts.json { print_line(std.json.encode(report))? }
         else {
             print_line("$label · ${report.moves.len()} to move, ${report.unchanged} in place, ${report.skipped.len()} skipped")?
-            if report.tab_count > 0 { print_line(describe_tabs(report, opts.tabs))? }
             for bundle in report.reopen { print_line("  Would reopen $bundle")? }
             for slot in report.moves { print_line(describe(slot, report.displays))? }
             for id in report.skipped { print_line("  Cannot reach $id")? }
         }
         return if report.skipped.is_empty() { 0 } else { 3 }
     }
-    if report.tab_count > 0 && !opts.tabs { print_line(describe_tabs(report, false))? }
     let start = desktops()
     defer return_to_start(start)
     let reopened: u64 = 0
@@ -203,8 +198,7 @@ fn restore_desktops(store: Store, opts: Options, job: Journal, screens: Vec<Disp
         let saved = on_desktop(job.after, key)
         let global = on_desktop(live.layout, key)
         let .Some(pre) = plan(saved, global) else { missed += saved.windows.len(); continue }
-        let has_tabs = opts.tabs && !undo && saved_tab_count(saved) > 0
-        if !undo && !has_tabs && pre.len() == saved.windows.len() && changes(global, pre).is_empty() {
+        if !undo && pre.len() == saved.windows.len() && changes(global, pre).is_empty() {
             unchanged += pre.len()
             continue
         }
@@ -244,24 +238,6 @@ fn restore_desktops(store: Store, opts: Options, job: Journal, screens: Vec<Disp
             for i in done { completed.push(i) }
             moved += done.len()
             missed += moves.len() - done.len()
-        }
-        // Use the verified window after placement. Never pass private
-        // URLs as process arguments or write them to the undo journal.
-        if !undo && has_tabs {
-            for a in actions {
-                let dest = saved.windows[a.slot]
-                if dest.tabs.is_empty() { continue }
-                let id = snap.keys[a.window]
-                let el = snap.refs[a.window]
-                let ok = if frame_of(el) is .Some(rect) {
-                    near(rect, a.rect) && verified_minimized(el, false) &&
-                    active_desktop(key) && ax_key(id.pid, el) == id && restore_tabs(id.pid, rect, dest.tabs)
-                } else { false }
-                if !ok {
-                    std.sys.Stdio.eprintln("Could not verify the saved tabs for a Chrome window. Check Automation access and window positions.")
-                    missed += 1
-                }
-            }
         }
         if actions.len() < saved.windows.len() {
             std.sys.Stdio.eprintln("Some saved windows could not be reached on their original desktop.")

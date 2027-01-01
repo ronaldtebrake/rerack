@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { LayoutInfo } from "./bridge";
 import {
   allowApp, deleteLayout, listApps, listLayouts, previewLayout,
-  protectLayout, restoreLayout, saveLayout, undoLayout,
+  restoreLayout, saveLayout, undoLayout,
 } from "./cli";
 
 type Refresh = () => void;
@@ -17,7 +17,7 @@ function message(error: unknown) {
 
 // Discard late responses when a view closes or the user requests fresh data.
 function useQuery<T>(load: () => Promise<T>) {
-  const [revision, setRevision] = useState(0);
+  const [refreshCount, setRefreshCount] = useState(0);
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -39,8 +39,8 @@ function useQuery<T>(load: () => Promise<T>) {
       },
     );
     return () => { active = false; };
-  }, [load, revision]);
-  return { data, error, loading, refresh: () => setRevision((n) => n + 1) };
+  }, [load, refreshCount]);
+  return { data, error, loading, refresh: () => setRefreshCount((n) => n + 1) };
 }
 
 async function run(title: string, operation: () => Promise<string>, refresh?: Refresh) {
@@ -122,16 +122,16 @@ export function Access() {
   );
 }
 
-export function SaveLayout({ replace, onSaved }: { replace?: LayoutInfo; onSaved?: Refresh }) {
+export function SaveLayout({ onSaved }: { onSaved?: Refresh }) {
   const { pop } = useNavigation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
-  async function submit({ name, tabs }: { name?: string; tabs: boolean }) {
+  async function submit({ name }: { name: string }) {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await saveLayout(replace?.name ?? name ?? "", { overwrite: !!replace, tabs });
+      const result = await saveLayout(name);
       if (onSaved) {
         onSaved();
         pop();
@@ -148,64 +148,29 @@ export function SaveLayout({ replace, onSaved }: { replace?: LayoutInfo; onSaved
 
   return (
     <Form
-      navigationTitle={replace ? "Replace Window Layout" : "Save Window Layout"}
+      navigationTitle="Save Window Layout"
       isLoading={busy}
       actions={
         <ActionPanel>
-          <Action.SubmitForm title={replace ? "Replace Layout" : "Save Layout"} icon={Icon.SaveDocument} onSubmit={submit} />
+          <Action.SubmitForm title="Save Layout" icon={Icon.SaveDocument} onSubmit={submit} />
           <AccessAction />
         </ActionPanel>
       }
     >
-      {replace ? (
-        <Form.Description title="Layout Name" text={replace.name} />
-      ) : (
-        <Form.TextField id="name" title="Layout Name" placeholder="Development" autoFocus error={error} onChange={() => setError(undefined)} />
-      )}
-      {replace && error && <Form.Description title="Couldn’t Replace" text={error} />}
-      <Form.Description text="Save all desktops, including minimized windows and running apps with closed windows. Restore uses Mission Control to visit desktops that need changes." />
-      <Form.Separator />
-      <Form.Checkbox id="tabs" title="Chrome" label="Save all tabs in regular Chrome windows" defaultValue={false} storeValue={false} />
-      {!!replace?.tab_count && <Form.Description text="Replacing this layout removes its saved links. Check the box to capture your current tabs." />}
-      <Form.Description text="Rerack encrypts full web links using a key in your Mac’s Keychain. macOS may ask for Chrome Automation or Keychain access. Incognito URLs are skipped. Restore can bring minimized Incognito windows into view." />
+      <Form.TextField id="name" title="Layout Name" placeholder="Development" autoFocus error={error} onChange={() => setError(undefined)} />
+      <Form.Description text="Save windows and running apps across all desktops. Restore can bring minimized windows back into view, including private browser windows." />
     </Form>
   );
 }
 
-function tabLabel(count: number) {
-  return `${count} saved Chrome tab${count === 1 ? "" : "s"}`;
-}
-
-function RestoreActions({ layout, onRestored }: { layout: Pick<LayoutInfo, "name" | "tab_count" | "revision">; onRestored?: Refresh }) {
-  const { name, tab_count: tabCount, revision } = layout;
-  const restore = (confirmedRevision?: string) =>
+function RestoreAction({ name, onRestored }: { name: string; onRestored?: Refresh }) {
+  const restore = () =>
     run("Restoring windows…", async () => {
-      const result = await restoreLayout(name, confirmedRevision);
+      const result = await restoreLayout(name);
       onRestored?.();
       return result;
     });
-  return (
-    <>
-      <Action
-        title={tabCount ? "Restore Windows Only" : "Restore Layout"}
-        icon={Icon.AppWindowGrid2x2}
-        onAction={() => restore()}
-      />
-      {tabCount > 0 && !!revision && (
-        <Action
-          title="Restore with Chrome Tabs"
-          icon={Icon.Globe}
-          onAction={async () => {
-            if (await confirmAlert({
-              title: `Restore ${tabLabel(tabCount)}?`,
-              message: "Rerack can’t verify the original Chrome profile. Missing links may open in a different account. Existing tabs stay open.",
-              primaryAction: { title: "Restore with Tabs" },
-            })) await restore(revision);
-          }}
-        />
-      )}
-    </>
-  );
+  return <Action title="Restore Layout" icon={Icon.AppWindowGrid2x2} onAction={restore} />;
 }
 
 function Preview({ name }: { name: string }) {
@@ -215,7 +180,7 @@ function Preview({ name }: { name: string }) {
   const { data, loading, error, refresh } = useQuery(useCallback(() => previewLayout(name), [name]));
   const actions = (
     <ActionPanel>
-      {data && <RestoreActions layout={data} onRestored={pop} />}
+      {data && <RestoreAction name={name} onRestored={pop} />}
       <RefreshAction refresh={refresh} />
       <AccessAction />
     </ActionPanel>
@@ -225,21 +190,13 @@ function Preview({ name }: { name: string }) {
     <List isLoading={loading} navigationTitle={`Preview · ${name}`} searchBarPlaceholder="Find a window…">
       {!loading && (
         <List.EmptyView
-          title={error ? "Preview Unavailable" : data?.moves.length || data?.reopen.length || data?.skipped.length || data?.tab_count ? "No Matching Windows" : "All Windows in Place"}
+          title={error ? "Preview Unavailable" : data?.moves.length || data?.reopen.length || data?.skipped.length ? "No Matching Windows" : "All Windows in Place"}
           description={error ?? name}
           actions={actions}
         />
       )}
       {data && (
         <List.Section title={`${data.reopen.length} app${data.reopen.length === 1 ? "" : "s"} to reopen · ${data.moves.length} to move · ${data.unchanged} in place · ${data.skipped.length} skipped`}>
-          {data.tab_count > 0 && (
-            <List.Item
-              title={tabLabel(data.tab_count)}
-              icon={Icon.Globe}
-              subtitle={data.revision ? "Use Restore with Chrome Tabs to open missing links" : "Choose Encrypt Saved Tabs in Window Layouts first."}
-              actions={actions}
-            />
-          )}
           {data.reopen.map((bundle, index) => (
             <List.Item
               key={`reopen-${index}`}
@@ -275,6 +232,15 @@ function Preview({ name }: { name: string }) {
 }
 
 function LayoutActions({ layout, refresh }: { layout?: LayoutInfo; refresh: Refresh }) {
+  async function replace(name: string) {
+    if (!(await confirmAlert({
+      title: `Replace “${name}” with your current layout?`,
+      message: "This permanently replaces the saved snapshot with your current windows and running apps.",
+      primaryAction: { title: "Replace Layout", style: Alert.ActionStyle.Destructive },
+    }))) return;
+    await run("Replacing layout…", () => saveLayout(name, { overwrite: true }), refresh);
+  }
+
   async function remove(name: string) {
     if (!(await confirmAlert({
       title: `Delete “${name}”?`,
@@ -288,20 +254,7 @@ function LayoutActions({ layout, refresh }: { layout?: LayoutInfo; refresh: Refr
     <ActionPanel>
       {layout && (
         <ActionPanel.Section>
-          <RestoreActions layout={layout} />
-          {layout.tab_count > 0 && !layout.revision && (
-            <Action
-              title="Encrypt Saved Tabs"
-              icon={Icon.Key}
-              onAction={async () => {
-                if (await confirmAlert({
-                  title: `Encrypt the saved links in “${layout.name}”?`,
-                  message: "Only continue if you trust this layout. Rerack uses Keychain to protect the saved links. Your current desktop stays as it is.",
-                  primaryAction: { title: "Encrypt Saved Tabs" },
-                })) await run("Encrypting tabs…", () => protectLayout(layout.name), refresh);
-              }}
-            />
-          )}
+          <RestoreAction name={layout.name} />
           <Action.Push title="Preview Restore" icon={Icon.Eye} shortcut={{ modifiers: ["cmd", "shift"], key: "p" }} target={<Preview name={layout.name} />} />
         </ActionPanel.Section>
       )}
@@ -313,7 +266,7 @@ function LayoutActions({ layout, refresh }: { layout?: LayoutInfo; refresh: Refr
       </ActionPanel.Section>
       {layout && (
         <ActionPanel.Section>
-          <Action.Push title="Replace with Current Layout" icon={Icon.SaveDocument} target={<SaveLayout replace={layout} onSaved={refresh} />} />
+          <Action title="Replace with Current Layout" icon={Icon.SaveDocument} onAction={() => replace(layout.name)} />
           <Action title="Delete Layout" icon={Icon.Trash} style={Action.Style.Destructive} onAction={() => remove(layout.name)} />
         </ActionPanel.Section>
       )}
@@ -353,7 +306,6 @@ export default function Layouts() {
           icon={{ source: Icon.AppWindowGrid2x2, tintColor: Color.Blue }}
           accessories={[
             { icon: Icon.AppWindow, text: layoutSize(layout) },
-            ...(layout.tab_count > 0 ? [{ icon: Icon.Globe, text: layout.revision ? tabLabel(layout.tab_count) : "Unencrypted tabs" }] : []),
             { icon: Icon.Monitor, text: `${layout.displays} display${layout.displays === 1 ? "" : "s"}` },
           ]}
           actions={<LayoutActions layout={layout} refresh={refresh} />}

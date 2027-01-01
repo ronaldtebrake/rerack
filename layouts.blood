@@ -7,32 +7,29 @@ pub struct Display {
     area: Frame
 }
 
+// Decode only window metadata. The JSON decoder skips extra fields in Slot
+// and Layout so existing snapshots remain usable without importing any links.
 @derive(std.Json)
-@std.Json(deny_unknown_fields)
 pub struct Slot {
     bundle: str
     display: str
     rect: Frame
     minimized: bool = false
     space: str = ""
-    tabs: Vec<str> = []
 }
 
 @derive(std.Json)
-@std.Json(deny_unknown_fields)
 pub struct Layout {
     displays: Vec<Display>
     windows: Vec<Slot>
     apps: Vec<str> = []
-    tabs: bool = false
     workspace: bool = false
-    encrypted_tabs: Option<EncryptedTabs> = .None
 }
 
-test "a layout with geometry alone does not opt into browser or Dock access" {
+test "a layout with geometry alone defaults to a visible window on one desktop" {
     let json = """
     {"displays":[],"windows":[{"bundle":"com.google.Chrome","display":"left","rect":{"x":1,"y":1,"w":20,"h":10}}]}
     """
     let saved = std.json.decode<Layout>(json)?
-    assert !saved.tabs && !saved.workspace && saved.windows[0].tabs.is_empty() && !saved.windows[0].minimized
+    assert !saved.workspace && !saved.windows[0].minimized
 }

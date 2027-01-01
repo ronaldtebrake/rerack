@@ -10,17 +10,6 @@ priv struct Preview {
     skipped: Vec<str>
     reopen: Vec<str>
     displays: Vec<Display>
-    tab_count: u64 = 0
-    revision: str = ""
-}
-
-fn describe_tabs(report: Preview, enabled: bool) -> str {
-    let count = report.tab_count
-    if report.revision.is_empty() {
-        return "  $count unencrypted tabs. Use 'rerack protect NAME' if you trust this layout."
-    }
-    if enabled { "  Check $count saved Chrome tabs and open missing URLs. Chrome may use another profile." }
-    else { "  $count saved Chrome tabs. Use --tabs to reopen them. Chrome may use another profile." }
 }
 
 priv fn skipped_bundles(saved: Layout, actions: Vec<Placement>, pending: Vec<str> = []) -> Vec<str> {

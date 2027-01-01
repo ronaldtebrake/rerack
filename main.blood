@@ -1,7 +1,7 @@
 namespace rerack
 
 fn run(opts: Options) -> u8
-    needs { Mac, Browser, Spaces, Screens, Trust, TabKey, std.Unsafe, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Random }
+    needs { Mac, Spaces, Screens, Trust, std.Unsafe, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock }
     fails { Problem, std.sys.IoError } {
     match opts.action {
         "help" => { print_line(HELP)?; return 0 },
@@ -29,7 +29,7 @@ fn run(opts: Options) -> u8
         fail Problem { text: "Another Rerack command is still running. Try again shortly." }
     }
     defer std.sys.Fs.Lock.release(move lock)
-    if opts.action == "save" || opts.action == "delete" || opts.action == "protect" {
+    if opts.action == "save" || opts.action == "delete" {
         change_layout(store, opts)?
         return 0
     }
@@ -37,12 +37,12 @@ fn run(opts: Options) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, Mac, Browser, Spaces, Screens, Trust, Keychain, std.Unsafe } {
+    provide { std.sys.Host, Mac, Spaces, Screens, Trust, std.Unsafe } {
         let pool = Mac.new_pool(Mac.pool_class())
         defer Mac.drain(pool)
         try {
             let opts = parse_args(std.os.args())?
-            provide { MacTabKey } { run(opts)? }
+            run(opts)?
         } catch {
             Problem { text } => {
                 std.sys.Stdio.eprintln("rerack: $text")

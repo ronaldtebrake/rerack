@@ -1,13 +1,34 @@
 # Rerack
 
-Save a snapshot of your Mac workspace across desktops and displays. After an update or a monitor disconnect, reconnect your screens and restore the snapshot from Raycast or the terminal.
+**Your windows, back in place.** Save your Mac workspace across desktops and displays. When unplugging a monitor leaves all your windows piled on one screen, reconnect it and restore your layout from Raycast or the terminal.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/rerack-still.webp">
+  <img src="docs/rerack.webp" alt="Animated example of an editor and browser returning to the external monitor while chat and Terminal stay on the laptop.">
+</picture>
+
+Open source. Compiled on your Mac. No account, telemetry or network requests from Rerack.
+
+## Install the Raycast extension
+
+You'll need an Apple Silicon Mac running macOS 15 or later, Xcode Command Line Tools, [Blood](https://github.com/anomalyco/blood#get-started), [Raycast](https://www.raycast.com/) and [Node.js](https://nodejs.org/) 22.22.2 or newer with npm. Blood may ask to install the compiler pinned in [package.blood](package.blood).
+
+**First install** — run this line in Terminal from the folder where you want to keep the source.
+
+```sh
+git clone https://github.com/ronaldtebrake/rerack.git && npm --prefix rerack/raycast run setup
+```
+
+**Already cloned the repo?** From the repository root, run `npm --prefix raycast run setup`. Setup installs the locked npm dependencies, compiles the Blood executable locally, builds the extension and exits. Search for **Rerack** in Raycast. Open **Window Access** to check the apps you want to save and Mission Control for switching desktops.
+
+**Update** — from the repository root, run `git pull --ff-only && npm --prefix raycast run setup`.
+
+For terminal use alone, [build the CLI](#use-the-cli) with Blood. You can skip Raycast and Node.js.
 
 ## Save and restore in Raycast
 
-Once you've [installed the extension](#install-the-raycast-extension), search for **Rerack** in Raycast.
-
-1. **Save.** Arrange your windows across your desktops. Open **Save Window Layout**, enter a name like `work` and press **⌘ Return**. Leave **Save all tabs in regular Chrome windows** off unless you want to store full URLs.
-2. **Restore.** From any desktop, open **Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions. To also reopen saved Chrome links, choose **⌘ K → Restore with Chrome Tabs** and confirm.
+1. **Save.** Arrange your windows across your desktops. Open **Save Window Layout**, enter a name like `work` and press **⌘ Return**.
+2. **Restore.** From any desktop, open **Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions.
 
 One layout can contain a terminal and editor on Desktop 1, plus Slack and two side-by-side browser windows on Desktop 3. Restore uses Mission Control to visit desktops that need changes and tries to return you to the desktop you started on. Let it finish before switching desktops yourself.
 
@@ -18,11 +39,9 @@ In **Window Layouts**, press **⌘ K** to see all actions.
 | Action | What it does |
 | --- | --- |
 | Save Current Layout · ⌘ N | Save another arrangement without replacing the selected layout. |
-| Preview Restore · ⌘ ⇧ P | See which apps would reopen, which windows would move and how many Chrome tabs were saved. |
-| Restore with Chrome Tabs | Restore windows and open missing saved links after confirmation. Available for layouts with encrypted tabs. |
-| Encrypt Saved Tabs | Protect unencrypted links in a trusted snapshot without opening Chrome or capturing your current desktop. |
+| Preview Restore · ⌘ ⇧ P | See which apps would reopen and which windows would move or be skipped. |
 | Undo Last Restore · ⌘ Z | Put windows back where they were before the last restore. Skip windows you've since moved or closed. |
-| Replace with Current Layout | Save a fresh snapshot under the same name. Select Chrome tabs again to include your current links. |
+| Replace with Current Layout | Confirm to replace the entire saved snapshot with your current windows and running apps. |
 | Delete Layout | Remove the selected layout after confirmation. Your open windows stay where they are. |
 | Window Access · ⌘ ⇧ A | Check whether macOS lets Raycast read and move each app's windows. |
 
@@ -39,22 +58,6 @@ For example, if Chrome is missing from a saved layout, look for `com.google.Chro
 
 Raycast and your terminal can have different permissions. Check access from the one you use. On macOS 27.3 or later, Rerack requests access to the selected app. Earlier systems use a broader permission. Review [Apple’s access guidance](https://support.apple.com/en-us/149699) and manage permissions in **System Settings → Privacy & Security**.
 
-## Install the Raycast extension
-
-You'll need an Apple Silicon Mac with macOS 15 or later, Xcode Command Line Tools, [Blood](https://github.com/anomalyco/blood#get-started), [Raycast](https://www.raycast.com/) and Node.js 22.22.2 or newer with npm.
-
-From the repository root, run the following to install the extension locally.
-
-```sh
-cd raycast
-npm ci --ignore-scripts
-npm run dev
-```
-
-The build compiles Rerack in Blood, bundles the executable with the extension and loads the commands into Raycast. Once the commands appear in Raycast, you can stop the development process with **Ctrl C**. Run `npm run dev` again after changing the Blood source to refresh the bundled executable.
-
-The TypeScript and React code presents Raycast’s lists, forms and actions. Blood handles window discovery, permissions, matching, placement, storage and undo. The extension and CLI share saved layouts.
-
 ## Use the CLI
 
 From the repository root, run `blood run -- demo` to print two simulated layouts without requesting permissions. Build the standalone CLI with `blood build --release`.
@@ -68,12 +71,11 @@ From the repository root, run `blood run -- demo` to print two simulated layouts
 ./rerack undo
 ```
 
-Use the bundle IDs from `./rerack apps` with `allow`. Without a filter, Rerack saves accessible apps across desktops. To select specific apps, repeat `--app`. Use `--tabs` when saving to include Chrome URLs. Use it again when restoring to open missing tabs. Without it, restore leaves saved URLs alone.
+Use the bundle IDs from `./rerack apps` with `allow`. Without a filter, Rerack saves accessible apps across desktops. To select specific apps, repeat `--app`.
 
 ```sh
 ./rerack save browsers --app com.apple.Safari --app com.google.Chrome
-./rerack save work --tabs
-./rerack restore work --tabs
+./rerack browsers
 ```
 
 | Command | What it does |
@@ -81,7 +83,6 @@ Use the bundle IDs from `./rerack apps` with `allow`. Without a filter, Rerack s
 | `./rerack save` · `./rerack` | Save or restore the layout named `default`. |
 | `./rerack save code --force` | Replace a layout with the current arrangement. |
 | `./rerack code` | Reopen missing apps and restore their windows. |
-| `./rerack protect work` | Encrypt existing links in a trusted layout. Your current desktop stays as it is. |
 | `./rerack undo --dry-run` | Preview an undo without applying it. |
 | `./rerack list` · `./rerack show code` | List names or inspect a saved layout. |
 | `./rerack delete code` | Delete a layout. The undo record is separate. |
@@ -94,29 +95,21 @@ Use `./rerack restore NAME` when a name is also a command. For JSON output, appe
 
 **Desktops and screens.** Reconnect the saved displays first. Rerack scales positions to each display’s usable area and checks the result. It matches windows by desktop, app and position. A missing desktop, a full-screen window, a window shared by several Spaces, or an app that refuses to open or resize can prevent an exact restore. Rerack does not create desktops or force an existing window from one Space to another. If macOS put a window on a different desktop, move it back in Mission Control and restore again. Desktop detection uses undocumented macOS window metadata and can vary by OS release.
 
-**Chrome tabs.** With tab capture enabled, Rerack asks Chrome for the full HTTP and HTTPS URLs in each regular window. macOS may ask for Automation access to Chrome. Rerack skips Incognito URLs, internal pages, local files, URLs with embedded credentials and windows it cannot tell apart. It saves up to 512 web tabs per layout and rejects larger snapshots. Preview counts saved tabs without reading live tabs.
+**Chrome windows.** Rerack can reopen Chrome, request a new blank window if Chrome is already running, and restore window sizes and positions. Chrome decides which pages appear when it starts. Rerack never reads or restores your tabs. A minimized window can come back into view, including an Incognito window.
 
-Tab restore opens missing links and leaves existing tabs alone. **Links may open in a different Chrome profile.** Rerack cannot verify the original profile. Use **Restore Windows Only** if you keep personal and work accounts separate. Rerack does not record cookies, tab groups, scroll positions or the selected tab. Window placement can bring minimized windows back into view, including Incognito windows, even with tab capture off.
-
-**Undo** restores the positions and minimized state of windows that still match the last restore. It leaves reopened apps and tabs open.
+**Undo** restores the positions and minimized state of windows that still match the last restore. It leaves reopened apps and windows open.
 
 ## Privacy
 
-Rerack has no network client, telemetry or background service. It never captures screenshots or reads page contents. Opening a saved URL lets Chrome load that site as usual.
+Rerack works offline without an account, telemetry or a background service. It uses macOS window access to arrange apps. It never requests browser Automation or accesses the macOS Keychain. It collects no screenshots, window titles, browser URLs or page contents.
 
-Rerack creates owner-only JSON files in `~/Library/Application Support/Rerack/layouts`. App identifiers, desktop and display identifiers, window rectangles, minimized state and saved tab counts remain readable. The undo record in `history/undo.json` contains temporary process and window IDs.
-
-**Chrome URLs are encrypted on save.** Rerack uses Blood’s [AES-256-GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final) implementation with a fresh random nonce for each save. The key stays in the local [macOS Keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) under **Rerack Chrome Tabs**. Tab restore verifies the encrypted links, layout name and window destinations before opening apps or moving windows. Renaming or editing the file outside Rerack can prevent verification.
-
-macOS may ask for Keychain access when you use a different build or switch between Raycast and the CLI. Denying access stops the tab operation. Rerack never falls back to saving readable URLs. Listing, previewing, deleting and restoring windows alone require no Keychain access. A copy of the layout without the matching key cannot recover the saved links.
-
-If a layout is marked **Unencrypted tabs**, only trust snapshots you created and control. Choose **Encrypt Saved Tabs** or run `./rerack protect NAME` before reopening those links. This updates the selected layout in place. Copies and backups are unchanged.
-
-**Full URLs can contain private links, search terms or access tokens.** Keep layouts and backups private. Other software running as you may be able to read or change these files. Only restore layouts you trust. To stop keeping URLs, replace the layout with tab capture off. Rerack omits URLs from CLI output (including `show --json`), Raycast, previews and undo records.
-
-Rerack expects private, user-owned data directories and files. Avoid shared or synced locations. For automation, pass the `revision` from `list --json --details` or a JSON preview with `restore NAME --tabs --revision ID` to reject a changed snapshot. Raycast does this automatically when you confirm a tab restore.
+Layouts are owner-only JSON files in `~/Library/Application Support/Rerack/layouts`. They contain app identifiers, desktop and display identifiers, window positions, sizes and minimized state. The undo record in `history/undo.json` also contains temporary process and window IDs. Other software running as you may be able to read or change these files. Keep them private and restore only layouts you trust.
 
 ## Development
+
+The TypeScript and React code presents Raycast’s lists, forms and actions. Blood handles window discovery, permissions, matching, placement, storage and undo. The extension and CLI share saved layouts.
+
+For live extension development, run `npm --prefix raycast run dev` after setup. Restart it after editing Blood source to recompile the bundled executable.
 
 [package.blood](package.blood) pins the compiler. Once the compiler and npm dependencies are installed, you can run these checks offline from the repository root.
 

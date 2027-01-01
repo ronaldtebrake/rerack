@@ -11,7 +11,6 @@ Rerack  ·  Save and restore macOS window layouts
   rerack undo                  Reverse the previous placement
   rerack list                  List saved layouts
   rerack show [NAME]           Inspect a saved layout
-  rerack protect NAME          Encrypt unprotected tabs in a trusted layout
   rerack delete NAME           Delete a layout from this Mac
   rerack apps                  List regular apps, bundle IDs and permissions
   rerack allow BUNDLE          Ask macOS for window control
@@ -19,9 +18,6 @@ Rerack  ·  Save and restore macOS window layouts
 
 Options
   --app BUNDLE    Limit save to one app. Repeat for more apps.
-  --tabs          Save encrypted Chrome URLs or reopen them using Keychain.
-                  Chrome may open them in a different profile.
-  --revision ID   Only restore tabs from this exact preview or list revision.
   --force         Replace an existing named layout on save.
   --dry-run       Preview restore or undo without making changes.
   --json          Print list, show, apps or --dry-run results as JSON.
@@ -44,8 +40,6 @@ pub struct Options {
     action: str
     name: str
     apps: Vec<str> = []
-    tabs: bool = false
-    revision: str = ""
     preview: bool = false
     overwrite: bool = false
     json: bool = false
@@ -80,14 +74,6 @@ pub fn parse_args(args: Vec<str>) -> Options fails { Problem } {
             "-V" | "--version" => return Options { action: "version", name: "" },
             "--dry-run" => opts.preview = true,
             "--force" => opts.overwrite = true,
-            "--tabs" => opts.tabs = true,
-            "--revision" => {
-                if i == args.len() || args[i].len() != 64 || !opts.revision.is_empty() {
-                    fail Problem { text: "Expected a single revision from a layout preview." }
-                }
-                opts.revision = args[i].clone()
-                i += 1
-            }
             "--json" => opts.json = true,
             "--details" => opts.details = true,
             "--app" => {
@@ -103,8 +89,8 @@ pub fn parse_args(args: Vec<str>) -> Options fails { Problem } {
     let first = if positional.is_empty() { "restore" } else { positional[0].clone() }
     let n = positional.len()
     match first {
-        "save" | "show" | "restore" | "delete" | "allow" | "protect" => {
-            if n > 2 || ((first == "delete" || first == "allow" || first == "protect") && n != 2) {
+        "save" | "show" | "restore" | "delete" | "allow" => {
+            if n > 2 || ((first == "delete" || first == "allow") && n != 2) {
                 fail Problem { text: "Expected one argument for '$first'. See 'rerack --help'." }
             }
             opts.action = first.clone()
@@ -128,12 +114,6 @@ pub fn parse_args(args: Vec<str>) -> Options fails { Problem } {
     if opts.action != "save" && (opts.overwrite || !opts.apps.is_empty()) {
         fail Problem { text: "Only save accepts --force and --app." }
     }
-    if opts.tabs && opts.action != "save" && opts.action != "restore" {
-        fail Problem { text: "Only save and restore accept --tabs." }
-    }
-    if !opts.revision.is_empty() && (opts.action != "restore" || !opts.tabs) {
-        fail Problem { text: "Use --revision with restore --tabs." }
-    }
     if opts.preview && opts.action != "restore" && opts.action != "undo" {
         fail Problem { text: "Only restore and undo accept --dry-run." }
     }
@@ -146,18 +126,11 @@ pub fn parse_args(args: Vec<str>) -> Options fails { Problem } {
     opts
 }
 
-test "browser tab capture and replay each need explicit opt-in" {
-    let plain = parse_args(["save"])?
-    assert !plain.tabs
-    let opts = parse_args(["save", "--tabs", "--", "work"])?
-    assert opts.tabs && opts.name == "work"
-    assert !parse_args(["restore", "work"])?.tabs
-    assert parse_args(["restore", "--tabs", "--", "work"])?.tabs
-    assert parse_args(["work", "--tabs"])?.tabs
-    assert (try parse_args(["undo", "--tabs"])).is_err()
-    assert (try parse_args(["protect"])).is_err()
-    assert (try parse_args(["protect", "work", "--tabs"])).is_err()
-    assert parse_args(["protect", "--", "work"])?.action == "protect"
+test "browser data commands and options are rejected before accessing a layout" {
+    assert (try parse_args(["save", "--tabs", "work"])).is_err()
+    assert (try parse_args(["restore", "work", "--tabs"])).is_err()
+    assert (try parse_args(["restore", "work", "--revision", std.text.repeat("a", 64)])).is_err()
+    assert (try parse_args(["protect", "work"])).is_err()
 }
 
 test "apps supports JSON and details require a JSON layout list" {

@@ -5,6 +5,8 @@
 /raycast/node_modules/
 /raycast/dist/
 /raycast/assets/rerack
+/raycast/assets/LICENSE
+/raycast/assets/ThirdParty/
 /raycast/raycast-env.d.ts
 
 # Local data when the project directory is used as RERACK_HOME

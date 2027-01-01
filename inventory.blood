@@ -55,7 +55,7 @@ fn inventory(screens: Vec<Display>, only: Vec<str>, saving: bool) -> Snapshot
 }
 
 fn on_desktop(layout: Layout, key: str) -> Layout {
-    let part = Layout { displays: layout.displays.clone(), windows: [], workspace: true, tabs: layout.tabs }
+    let part = Layout { displays: layout.displays.clone(), windows: [], workspace: true }
     for w in layout.windows {
         if w.space == key { part.windows.push(w.clone()) }
     }
@@ -68,28 +68,19 @@ fn desktop_keys(layout: Layout) -> Vec<str> {
     result
 }
 
-test "two desktops can have identical browser positions without sharing tabs" {
-    let a = sample_layout("review")
-    let w = a.windows[2].clone()
-    w.space = "one"
-    w.tabs = ["https://example.org/a"]
-    let other = w.clone()
-    other.space = "three"
-    other.tabs = ["https://example.org/b"]
-    a.windows = [w, other]
-    assert desktop_keys(a).len() == 2
-    assert on_desktop(a, "three").windows[0].tabs[0] == "https://example.org/b"
-    assert on_desktop(a, "two").windows.is_empty()
-}
-
-test "the same app on a different desktop does not fill a missing slot" {
+test "a Chrome window on another desktop does not fill a missing slot at the same position" {
     let saved = sample_layout("review")
     saved.workspace = true
     let a = saved.windows[2].clone()
+    a.bundle = CHROME_ID
     a.space = "desktop-a"
     let b = a.clone()
     b.space = "desktop-b"
     saved.windows = [a.clone(), b.clone()]
+    assert desktop_keys(saved).len() == 2
+    let local = on_desktop(saved, "desktop-b")
+    assert local.windows.len() == 1 && local.windows[0].space == "desktop-b"
+    assert on_desktop(saved, "desktop-c").windows.is_empty()
     let live = saved.clone()
     live.windows = [b.clone()]
     let .Some(matches) = plan(saved, live) else { assert false; return }

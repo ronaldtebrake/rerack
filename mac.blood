@@ -203,7 +203,7 @@ fn ax_bool(el: MacRef, key: std.ffi.CStr) -> bool needs { Mac } {
 }
 
 // Keep unknown windows in overlap counts, but require positive evidence of
-// their minimized state before moving a window or opening any tabs.
+// their minimized state before moving a window.
 fn verified_minimized(el: MacRef, expected: bool) -> bool needs { Mac } {
     let .Some(value) = ax_flag(el, c"AXMinimized") else { return false }
     value == expected
