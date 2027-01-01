@@ -64,10 +64,25 @@ test("the Raycast client drives the packaged Blood executable", async (t) => {
   assert.deepEqual((await client.previewLayout("Daily desk")).skipped, ["demo.Unavailable"]);
   await assert.rejects(client.restoreLayout("Daily desk"), /demo\.Unavailable/);
 
-  // Show the saved count before confirmation. URLs stay in Blood.
+  // Plaintext entries are never replayed, even with explicit --tabs.
   layout.layout.windows[0].bundle = "com.google.Chrome";
   layout.layout.tabs = true;
   layout.layout.windows[0].tabs = ["https://example.org/private?token=sample"];
+  await writeFile(saved, JSON.stringify(layout));
+  const unprotected = await daily();
+  assert.equal(unprotected.revision, "");
+  await assert.rejects(client.protectLayout("Daily desk"), /demo does not use Keychain/);
+  assert.deepEqual(JSON.parse(await readFile(saved, "utf8")), layout);
+  assert.throws(() => execFileSync(binary, ["restore", "--tabs", "--", "Daily desk"], { stdio: "pipe" }), /unencrypted links/);
+  const shown = execFileSync(binary, ["show", "--json", "--", "Daily desk"], { encoding: "utf8" });
+  assert.doesNotMatch(shown, /example\.org|token=sample/);
+  assert.deepEqual(JSON.parse(shown).windows[0].tabs, []);
+  // A synthetic encrypted envelope is enough for preview. No Keychain use.
+  layout.layout.windows[0].tabs = [];
+  layout.layout.workspace = true;
+  layout.layout.encrypted_tabs = {
+    count: 1, nonce: Buffer.alloc(12, 3).toString("base64"), payload: Buffer.alloc(48, 7).toString("base64"),
+  };
   await writeFile(saved, JSON.stringify(layout));
   const withTabs = await daily();
   const tabPreview = await client.previewLayout("Daily desk");
@@ -75,12 +90,12 @@ test("the Raycast client drives the packaged Blood executable", async (t) => {
   assert.equal(tabPreview.tab_count, 1);
   assert.match(tabPreview.revision, /^[a-f0-9]{64}$/);
   assert.equal(tabPreview.revision, withTabs.revision);
-  assert.doesNotMatch(JSON.stringify([withTabs, tabPreview]), /example\.org|token=sample/);
-  const shown = execFileSync(binary, ["show", "--json", "--", "Daily desk"], { encoding: "utf8" });
-  assert.doesNotMatch(shown, /example\.org|token=sample/);
-  assert.deepEqual(JSON.parse(shown).windows[0].tabs, []);
-  // The number of tabs stays the same, but the URLs changed after confirmation.
-  layout.layout.windows[0].tabs = ["https://example.org/replaced"];
+  const publicOutputs = JSON.stringify([withTabs, tabPreview, unprotected]) +
+    execFileSync(binary, ["show", "--json", "--", "Daily desk"], { encoding: "utf8" });
+  assert.doesNotMatch(publicOutputs, /example\.org|token=sample/);
+  assert.ok(!publicOutputs.includes(layout.layout.encrypted_tabs.payload));
+  // The count stays the same, but the encrypted links changed after confirmation.
+  layout.layout.encrypted_tabs.payload = Buffer.alloc(48, 8).toString("base64");
   await writeFile(saved, JSON.stringify(layout));
   await assert.rejects(client.restoreLayout("Daily desk", withTabs.revision), /Layout changed/);
   assert.notEqual((await daily()).revision, withTabs.revision);

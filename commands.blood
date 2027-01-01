@@ -150,11 +150,14 @@ fn inspect(store: Store, opts: Options) needs { Mac, std.sys.Fs, std.sys.Stdio }
     } else {
         let layout = load_named(store, opts.name)?
         if opts.json {
+            layout.encrypted_tabs = .None
             for i in 0..layout.windows.len() { layout.windows[i].tabs.clear() }
             print_line(std.json.encode(layout))?
         }
         else {
             print_line(opts.name)?
+            if layout.encrypted_tabs is .Some(data) { print_line("  ${data.count} encrypted Chrome tabs")? }
+            if plain_tab_count(layout) > 0 { print_line("  Unencrypted tabs. Use 'rerack protect NAME' if you trust this layout.")? }
             for w in layout.windows { print_line(describe(w, layout.displays))? }
             for app in layout.apps { print_line("  $app (reopen app)")? }
         }
@@ -198,8 +201,14 @@ fn permissions(opts: Options, simulated: bool)
 }
 
 fn change_layout(store: Store, opts: Options)
-    needs { Mac, Browser, Spaces, Screens, Trust, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    needs { Mac, Browser, Spaces, Screens, Trust, TabKey, std.Unsafe, std.sys.Fs, std.sys.Stdio, std.sys.Random } fails { Problem, std.sys.IoError } {
     if builtin(store, opts.name) { fail Problem { text: "Built-in demo layouts are read-only." } }
+    if opts.action == "protect" {
+        if store.simulated { fail Problem { text: "The demo does not use Keychain." } }
+        let count = protect_existing(store.layouts, opts.name)?
+        print_line("Encrypted $count Chrome tabs in '${opts.name}'.")?
+        return
+    }
     if opts.action == "delete" {
         remove_layout(store.layouts, opts.name)?
         print_line("Deleted '${opts.name}'.")?
@@ -227,6 +236,7 @@ fn change_layout(store: Store, opts: Options)
             }
             layout.windows[i].tabs = move urls
         }
+        if tabs > 0 { layout = protect_tabs(opts.name, layout)? }
     }
     save_layout(store.layouts, opts.name, layout)?
     let windows = if layout.windows.len() == 1 { "1 window" } else { "${layout.windows.len()} windows" }

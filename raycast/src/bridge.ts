@@ -56,6 +56,7 @@ export function createClient(binary: string) {
     listLayouts: () => json<LayoutInfo[]>(["list", "--json", "--details"]),
     listApps: () => json<AppInfo[]>(["apps", "--json"]),
     allowApp: (bundle: string) => run(["allow", "--", bundle]),
+    protectLayout: (name: string) => run(["protect", "--", name]),
     saveLayout: (name: string, { overwrite, tabs }: SaveOptions = {}) =>
       run(["save", ...(overwrite ? ["--force"] : []), ...(tabs ? ["--tabs"] : []), "--", name]),
     restoreLayout: (name: string, confirmedRevision?: string) =>

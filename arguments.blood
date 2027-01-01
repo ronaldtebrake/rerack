@@ -11,6 +11,7 @@ Rerack  ·  Save and restore macOS window layouts
   rerack undo                  Reverse the previous placement
   rerack list                  List saved layouts
   rerack show [NAME]           Inspect a saved layout
+  rerack protect NAME          Encrypt unprotected tabs in a trusted layout
   rerack delete NAME           Delete a layout from this Mac
   rerack apps                  List regular apps, bundle IDs and permissions
   rerack allow BUNDLE          Ask macOS for window control
@@ -18,7 +19,7 @@ Rerack  ·  Save and restore macOS window layouts
 
 Options
   --app BUNDLE    Limit save to one app. Repeat for more apps.
-  --tabs          Save Chrome URLs in plain text, or reopen them on restore.
+  --tabs          Save encrypted Chrome URLs or reopen them using Keychain.
                   Chrome may open them in a different profile.
   --revision ID   Only restore tabs from this exact preview or list revision.
   --force         Replace an existing named layout on save.
@@ -102,8 +103,8 @@ pub fn parse_args(args: Vec<str>) -> Options fails { Problem } {
     let first = if positional.is_empty() { "restore" } else { positional[0].clone() }
     let n = positional.len()
     match first {
-        "save" | "show" | "restore" | "delete" | "allow" => {
-            if n > 2 || ((first == "delete" || first == "allow") && n != 2) {
+        "save" | "show" | "restore" | "delete" | "allow" | "protect" => {
+            if n > 2 || ((first == "delete" || first == "allow" || first == "protect") && n != 2) {
                 fail Problem { text: "Expected one argument for '$first'. See 'rerack --help'." }
             }
             opts.action = first.clone()
@@ -154,6 +155,9 @@ test "browser tab capture and replay each need explicit opt-in" {
     assert parse_args(["restore", "--tabs", "--", "work"])?.tabs
     assert parse_args(["work", "--tabs"])?.tabs
     assert (try parse_args(["undo", "--tabs"])).is_err()
+    assert (try parse_args(["protect"])).is_err()
+    assert (try parse_args(["protect", "work", "--tabs"])).is_err()
+    assert parse_args(["protect", "--", "work"])?.action == "protect"
 }
 
 test "apps supports JSON and details require a JSON layout list" {

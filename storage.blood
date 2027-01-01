@@ -71,6 +71,12 @@ priv fn valid_layout(layout: Layout) -> bool {
         apps.push(app.clone())
     }
     if saved_tab_count(layout) > MAX_TABS { return false }
+    if layout.encrypted_tabs is .Some(data) {
+        if !layout.tabs || !layout.workspace || data.count == 0 || data.nonce.len() != 16 || data.payload.len() < 24 ||
+           plain_tab_count(layout) != 0 { return false }
+        let chrome = for slot in layout.windows { if slot.bundle == CHROME_ID { break true } } else { false }
+        if !chrome { return false }
+    }
     for slot in layout.windows {
         if !layout_app(slot.bundle) || !ids.contains(slot.display) || !valid(slot.rect) {
             return false
@@ -196,7 +202,8 @@ priv fn read_file<T: std.Json>(root: str, path: str) -> T needs { Mac, std.sys.F
 
 pub fn save_layout(root: str, name: str, layout: Layout) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
     let path = layout_path(root, name)?
-    if !valid_layout(layout) { fail std.sys.io(.Invalid, path) }
+    // Never serialize raw URLs, including to a temporary file.
+    if plain_tab_count(layout) != 0 || !valid_layout(layout) { fail std.sys.io(.Invalid, path) }
     write_file(root, path, LayoutFile { version: 1, layout: layout.clone() })?
 }
 

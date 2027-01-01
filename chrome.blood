@@ -3,16 +3,21 @@ namespace rerack
 // Bound the number of pages a single saved layout can request across all windows.
 priv const MAX_TABS: u64 = 512
 
-fn saved_tab_count(layout: Layout) -> u64 {
+fn plain_tab_count(layout: Layout) -> u64 {
     let count: u64 = 0
     for window in layout.windows { count += window.tabs.len() }
     count
 }
 
+fn saved_tab_count(layout: Layout) -> u64 {
+    if layout.encrypted_tabs is .Some(data) { return data.count }
+    plain_tab_count(layout)
+}
+
 // Bind a Raycast confirmation to the exact snapshot it listed, without
 // sending Chrome URLs to the extension or back as command arguments.
 fn tab_revision(layout: Layout) -> str {
-    if saved_tab_count(layout) == 0 { return "" }
+    if layout.encrypted_tabs.is_none() { return "" }
     let data = std.bytes.of_str(std.json.encode(layout))
     std.enc.hex_32(std.crypto.sha256(data.view_of()))
 }

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { LayoutInfo } from "./bridge";
 import {
   allowApp, deleteLayout, listApps, listLayouts, previewLayout,
-  restoreLayout, saveLayout, undoLayout,
+  protectLayout, restoreLayout, saveLayout, undoLayout,
 } from "./cli";
 
 type Refresh = () => void;
@@ -165,8 +165,9 @@ export function SaveLayout({ replace, onSaved }: { replace?: LayoutInfo; onSaved
       {replace && error && <Form.Description title="Couldn’t Replace" text={error} />}
       <Form.Description text="Save all desktops, including minimized windows and running apps with closed windows. Restore uses Mission Control to visit desktops that need changes." />
       <Form.Separator />
-      <Form.Checkbox id="tabs" title="Chrome" label="Save all tabs in regular Chrome windows" defaultValue={replace?.tabs ?? false} storeValue={false} />
-      <Form.Description text="Full URLs can contain access tokens and are saved locally in plain text. macOS may ask for Chrome Automation access. Rerack skips Incognito URLs, but Restore can still bring minimized Incognito windows into view." />
+      <Form.Checkbox id="tabs" title="Chrome" label="Save all tabs in regular Chrome windows" defaultValue={false} storeValue={false} />
+      {!!replace?.tab_count && <Form.Description text="Replacing this layout removes its saved links. Check the box to capture your current tabs." />}
+      <Form.Description text="Rerack encrypts full web links using a key in your Mac’s Keychain. macOS may ask for Chrome Automation or Keychain access. Incognito URLs are skipped. Restore can bring minimized Incognito windows into view." />
     </Form>
   );
 }
@@ -175,25 +176,35 @@ function tabLabel(count: number) {
   return `${count} saved Chrome tab${count === 1 ? "" : "s"}`;
 }
 
-function RestoreAction({ layout, onRestored }: { layout: Pick<LayoutInfo, "name" | "tab_count" | "revision">; onRestored?: Refresh }) {
+function RestoreActions({ layout, onRestored }: { layout: Pick<LayoutInfo, "name" | "tab_count" | "revision">; onRestored?: Refresh }) {
   const { name, tab_count: tabCount, revision } = layout;
+  const restore = (confirmedRevision?: string) =>
+    run("Restoring windows…", async () => {
+      const result = await restoreLayout(name, confirmedRevision);
+      onRestored?.();
+      return result;
+    });
   return (
-    <Action
-      title="Restore Layout"
-      icon={Icon.AppWindowGrid2x2}
-      onAction={async () => {
-        if (tabCount > 0 && !(await confirmAlert({
-          title: `Restore ${tabLabel(tabCount)}?`,
-          message: "Rerack adds missing tabs without closing any. It can’t verify the original Chrome profile, so private links may open in a different account.",
-          primaryAction: { title: "Restore with Tabs" },
-        }))) return;
-        await run("Restoring windows…", async () => {
-          const result = await restoreLayout(name, tabCount > 0 ? revision : undefined);
-          onRestored?.();
-          return result;
-        });
-      }}
-    />
+    <>
+      <Action
+        title={tabCount ? "Restore Windows Only" : "Restore Layout"}
+        icon={Icon.AppWindowGrid2x2}
+        onAction={() => restore()}
+      />
+      {tabCount > 0 && !!revision && (
+        <Action
+          title="Restore with Chrome Tabs"
+          icon={Icon.Globe}
+          onAction={async () => {
+            if (await confirmAlert({
+              title: `Restore ${tabLabel(tabCount)}?`,
+              message: "Rerack can’t verify the original Chrome profile. Missing links may open in a different account. Existing tabs stay open.",
+              primaryAction: { title: "Restore with Tabs" },
+            })) await restore(revision);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -204,7 +215,7 @@ function Preview({ name }: { name: string }) {
   const { data, loading, error, refresh } = useQuery(useCallback(() => previewLayout(name), [name]));
   const actions = (
     <ActionPanel>
-      {data && <RestoreAction layout={data} onRestored={pop} />}
+      {data && <RestoreActions layout={data} onRestored={pop} />}
       <RefreshAction refresh={refresh} />
       <AccessAction />
     </ActionPanel>
@@ -225,7 +236,7 @@ function Preview({ name }: { name: string }) {
             <List.Item
               title={tabLabel(data.tab_count)}
               icon={Icon.Globe}
-              subtitle="Restore can add missing tabs after confirmation"
+              subtitle={data.revision ? "Use Restore with Chrome Tabs to open missing links" : "Choose Encrypt Saved Tabs in Window Layouts first."}
               actions={actions}
             />
           )}
@@ -277,9 +288,19 @@ function LayoutActions({ layout, refresh }: { layout?: LayoutInfo; refresh: Refr
     <ActionPanel>
       {layout && (
         <ActionPanel.Section>
-          <RestoreAction layout={layout} />
-          {layout.tab_count > 0 && (
-            <Action title="Restore Windows Only" icon={Icon.AppWindow} onAction={() => run("Restoring windows…", () => restoreLayout(layout.name))} />
+          <RestoreActions layout={layout} />
+          {layout.tab_count > 0 && !layout.revision && (
+            <Action
+              title="Encrypt Saved Tabs"
+              icon={Icon.Key}
+              onAction={async () => {
+                if (await confirmAlert({
+                  title: `Encrypt the saved links in “${layout.name}”?`,
+                  message: "Only continue if you trust this layout. Rerack uses Keychain to protect the saved links. Your current desktop stays as it is.",
+                  primaryAction: { title: "Encrypt Saved Tabs" },
+                })) await run("Encrypting tabs…", () => protectLayout(layout.name), refresh);
+              }}
+            />
           )}
           <Action.Push title="Preview Restore" icon={Icon.Eye} shortcut={{ modifiers: ["cmd", "shift"], key: "p" }} target={<Preview name={layout.name} />} />
         </ActionPanel.Section>
@@ -332,7 +353,7 @@ export default function Layouts() {
           icon={{ source: Icon.AppWindowGrid2x2, tintColor: Color.Blue }}
           accessories={[
             { icon: Icon.AppWindow, text: layoutSize(layout) },
-            ...(layout.tab_count > 0 ? [{ icon: Icon.Globe, text: tabLabel(layout.tab_count) }] : []),
+            ...(layout.tab_count > 0 ? [{ icon: Icon.Globe, text: layout.revision ? tabLabel(layout.tab_count) : "Unencrypted tabs" }] : []),
             { icon: Icon.Monitor, text: `${layout.displays} display${layout.displays === 1 ? "" : "s"}` },
           ]}
           actions={<LayoutActions layout={layout} refresh={refresh} />}

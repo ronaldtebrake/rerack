@@ -165,14 +165,14 @@ fn restore_desktops(store: Store, opts: Options, job: Journal, screens: Vec<Disp
         if opts.json { print_line(std.json.encode(report))? }
         else {
             print_line("$label · ${report.moves.len()} to move, ${report.unchanged} in place, ${report.skipped.len()} skipped")?
-            if report.tab_count > 0 { print_line(describe_tabs(report.tab_count, opts.tabs))? }
+            if report.tab_count > 0 { print_line(describe_tabs(report, opts.tabs))? }
             for bundle in report.reopen { print_line("  Would reopen $bundle")? }
             for slot in report.moves { print_line(describe(slot, report.displays))? }
             for id in report.skipped { print_line("  Cannot reach $id")? }
         }
         return if report.skipped.is_empty() { 0 } else { 3 }
     }
-    if report.tab_count > 0 && !opts.tabs { print_line(describe_tabs(report.tab_count, false))? }
+    if report.tab_count > 0 && !opts.tabs { print_line(describe_tabs(report, false))? }
     let start = desktops()
     defer return_to_start(start)
     let reopened: u64 = 0

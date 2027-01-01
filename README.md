@@ -7,7 +7,7 @@ Save a snapshot of your Mac workspace across desktops and displays. After an upd
 Once you've [installed the extension](#install-the-raycast-extension), search for **Rerack** in Raycast.
 
 1. **Save.** Arrange your windows across your desktops. Open **Save Window Layout**, enter a name like `work` and press **⌘ Return**. Leave **Save all tabs in regular Chrome windows** off unless you want to store full URLs.
-2. **Restore.** From any desktop, open **Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions. If you saved Chrome URLs, confirm before reopening them or use **⌘ K → Restore Windows Only**.
+2. **Restore.** From any desktop, open **Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions. To also reopen saved Chrome links, choose **⌘ K → Restore with Chrome Tabs** and confirm.
 
 One layout can contain a terminal and editor on Desktop 1, plus Slack and two side-by-side browser windows on Desktop 3. Restore uses Mission Control to visit desktops that need changes and tries to return you to the desktop you started on. Let it finish before switching desktops yourself.
 
@@ -19,8 +19,10 @@ In **Window Layouts**, press **⌘ K** to see all actions.
 | --- | --- |
 | Save Current Layout · ⌘ N | Save another arrangement without replacing the selected layout. |
 | Preview Restore · ⌘ ⇧ P | See which apps would reopen, which windows would move and how many Chrome tabs were saved. |
+| Restore with Chrome Tabs | Restore windows and open missing saved links after confirmation. Available for layouts with encrypted tabs. |
+| Encrypt Saved Tabs | Protect unencrypted links in a trusted snapshot without opening Chrome or capturing your current desktop. |
 | Undo Last Restore · ⌘ Z | Put windows back where they were before the last restore. Skip windows you've since moved or closed. |
-| Replace with Current Layout | Review the tab option and save a new snapshot under the same name. |
+| Replace with Current Layout | Save a fresh snapshot under the same name. Select Chrome tabs again to include your current links. |
 | Delete Layout | Remove the selected layout after confirmation. Your open windows stay where they are. |
 | Window Access · ⌘ ⇧ A | Check whether macOS lets Raycast read and move each app's windows. |
 
@@ -79,6 +81,7 @@ Use the bundle IDs from `./rerack apps` with `allow`. Without a filter, Rerack s
 | `./rerack save` · `./rerack` | Save or restore the layout named `default`. |
 | `./rerack save code --force` | Replace a layout with the current arrangement. |
 | `./rerack code` | Reopen missing apps and restore their windows. |
+| `./rerack protect work` | Encrypt existing links in a trusted layout. Your current desktop stays as it is. |
 | `./rerack undo --dry-run` | Preview an undo without applying it. |
 | `./rerack list` · `./rerack show code` | List names or inspect a saved layout. |
 | `./rerack delete code` | Delete a layout. The undo record is separate. |
@@ -101,7 +104,13 @@ Tab restore opens missing links and leaves existing tabs alone. **Links may open
 
 Rerack has no network client, telemetry or background service. It never captures screenshots or reads page contents. Opening a saved URL lets Chrome load that site as usual.
 
-Layouts are unencrypted JSON in `~/Library/Application Support/Rerack/layouts`. Files are created with owner-only permissions. They include app identifiers, desktop and display identifiers, window rectangles and minimized state. The undo record in `history/undo.json` contains temporary process and window IDs.
+Rerack creates owner-only JSON files in `~/Library/Application Support/Rerack/layouts`. App identifiers, desktop and display identifiers, window rectangles, minimized state and saved tab counts remain readable. The undo record in `history/undo.json` contains temporary process and window IDs.
+
+**Chrome URLs are encrypted on save.** Rerack uses Blood’s [AES-256-GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final) implementation with a fresh random nonce for each save. The key stays in the local [macOS Keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) under **Rerack Chrome Tabs**. Tab restore verifies the encrypted links, layout name and window destinations before opening apps or moving windows. Renaming or editing the file outside Rerack can prevent verification.
+
+macOS may ask for Keychain access when you use a different build or switch between Raycast and the CLI. Denying access stops the tab operation. Rerack never falls back to saving readable URLs. Listing, previewing, deleting and restoring windows alone require no Keychain access. A copy of the layout without the matching key cannot recover the saved links.
+
+If a layout is marked **Unencrypted tabs**, only trust snapshots you created and control. Choose **Encrypt Saved Tabs** or run `./rerack protect NAME` before reopening those links. This updates the selected layout in place. Copies and backups are unchanged.
 
 **Full URLs can contain private links, search terms or access tokens.** Keep layouts and backups private. Other software running as you may be able to read or change these files. Only restore layouts you trust. To stop keeping URLs, replace the layout with tab capture off. Rerack omits URLs from CLI output (including `show --json`), Raycast, previews and undo records.
 

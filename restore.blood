@@ -190,7 +190,7 @@ fn remaining_undo(job: Journal, completed: Vec<u64>) -> Journal {
 }
 
 fn restore(store: Store, opts: Options) -> u8
-    needs { Mac, Browser, Spaces, Screens, Trust, std.Unsafe, std.sys.Stdio, std.sys.Fs, std.sys.Clock }
+    needs { Mac, Browser, Spaces, Screens, Trust, TabKey, std.Unsafe, std.sys.Stdio, std.sys.Fs, std.sys.Clock }
     fails { Problem, std.sys.IoError } {
     let undo = opts.action == "undo"
     let job = if undo {
@@ -203,6 +203,9 @@ fn restore(store: Store, opts: Options) -> u8
         if !opts.revision.is_empty() && opts.revision != tab_revision(layout) {
             fail Problem { text: "Layout changed. Refresh the list and review the saved tabs before restoring." }
         }
+        if opts.tabs && !opts.preview && plain_tab_count(layout) > 0 {
+            fail Problem { text: "Cannot reopen unencrypted links. Restore windows without --tabs, or use 'rerack protect NAME' if you trust this layout." }
+        }
         Journal { before: layout.clone(), after: layout }
     }
     let screens = screens_now(store.simulated)?
@@ -210,6 +213,10 @@ fn restore(store: Store, opts: Options) -> u8
         fail Problem { text: "A display used by the layout is disconnected. Reconnect it and try again." }
     }
     if job.after.workspace && !store.simulated {
+        // Verify the exact file that was previewed before moving or launching anything.
+        if !undo && !opts.preview && opts.tabs && job.after.encrypted_tabs.is_some() {
+            job.after = unlock_tabs(opts.name, job.after)?
+        }
         return restore_desktops(store, opts, job, screens)?
     }
     let current = take_snapshot(store.simulated, store.simulation, screens, apps_in(job.after), job.after.workspace)?
@@ -244,7 +251,7 @@ fn restore(store: Store, opts: Options) -> u8
             print_line(std.json.encode(report))?
         } else {
             print_line("$label · ${moves.len()} to move, $unchanged in place, ${skipped.len()} skipped")?
-            if report.tab_count > 0 { print_line(describe_tabs(report.tab_count, opts.tabs))? }
+            if report.tab_count > 0 { print_line(describe_tabs(report, opts.tabs))? }
             for bundle in pending { print_line("  Would reopen $bundle")? }
             for slot in report.moves { print_line(describe(slot, report.displays))? }
         }
@@ -345,7 +352,7 @@ test "combined undo restores only the matching windows on each original Space" {
     assert pending.keys[0].number == 11
 }
 
-test "only the saved layout includes full tab URLs" {
+test "saved layouts, preview and undo keep raw tab URLs off disk and stdout" {
     let saved = sample_layout("review")
     saved.windows[2].bundle = CHROME_ID
     saved.windows[2].space = "one"
@@ -353,9 +360,17 @@ test "only the saved layout includes full tab URLs" {
     saved.workspace = true
     saved.windows[2].tabs = ["https://example.org/a?token=sample", "https://example.org/b#sample"]
     provide { Mac, std.sys.MemFs } {
-        save_layout("/layouts", "work", saved)?
+        let key: [u8; 32] = [9; 32]
+        let nonce: [u8; 12] = [6; 12]
+        let .Some(sealed) = seal_tabs("work", saved, key, nonce) else { assert false; return }
+        save_layout("/layouts", "work", sealed)?
+        assert (try save_layout("/layouts", "work", saved)).is_err()
+        let raw = std.sys.Fs.read_text("/layouts/work.json")?
+        assert !raw.contains("example.org") && !raw.contains("token=sample")
         let read = load_layout("/layouts", "work")?
-        assert read.windows[2].tabs.len() == 2 && read.windows[2].tabs[1].ends_with("#sample")
+        assert read.windows[2].tabs.is_empty() && saved_tab_count(read) == 2
+        let .Some(opened) = open_tabs("work", read, key) else { assert false; return }
+        assert opened.windows[2].tabs.len() == 2 && opened.windows[2].tabs[1].ends_with("#sample")
     }
     let live = saved.clone()
     live.windows[2].tabs.clear()

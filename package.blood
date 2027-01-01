@@ -2,9 +2,10 @@ Package {
     name: "rerack"
     entry: "rerack.main"
     version: "0.1.0"
-    caps: [.Env, .Fs, .Stdio, .Clock]
+    caps: [.Env, .Fs, .Stdio, .Clock, .Random]
     ffi: Ffi {
         symbols: [
+            "SecItemCopyMatching", "SecItemAdd", "CFDataCreate", "CFDataGetTypeID", "CFDataGetLength", "CFDataGetBytes",
             "NSFileManager", "defaultManager", "attributesOfItemAtPath:error:", "fileOwnerAccountID", "geteuid",
             "classForScriptingClass:", "alloc", "initWithProperties:",
             "AXUIElementPerformAction", "CGMainDisplayID", "CGDisplayBounds", "CFNumberGetTypeID",
@@ -38,7 +39,7 @@ Package {
             "CFUUIDCreateString", "CGWindowListCopyWindowInfo", "CGRectMakeWithDictionaryRepresentation"
         ]
         macos: Link { frameworks: [
-            "AppKit", "Foundation", "CoreFoundation", "ApplicationServices", "CoreGraphics", "ColorSync", "ScriptingBridge"
+            "AppKit", "Foundation", "CoreFoundation", "ApplicationServices", "CoreGraphics", "ColorSync", "ScriptingBridge", "Security"
         ] }
     }
     toolchain: "0.0.28"

@@ -1,0 +1,154 @@
+namespace rerack
+
+@repr(C) @derive(Copy)
+priv struct DataRange { start: i64, length: i64 }
+
+pub extern service Keychain {
+    fn lookup(query: MacRef, mut result: u64) -> i32 = "SecItemCopyMatching"
+    fn add(attributes: MacRef, result: u64) -> i32 = "SecItemAdd"
+    fn data(allocator: u64, @ptr bytes: [u8], length: i64) -> Option<MacRef> = "CFDataCreate"
+    fn data_type() -> u64 = "CFDataGetTypeID"
+    fn length(data: MacRef) -> i64 = "CFDataGetLength"
+    fn extract(data: MacRef, move range: DataRange, @ptr mut bytes: [u8]) = "CFDataGetBytes"
+}
+
+priv service TabKey {
+    fn load(create: bool, mut key: [u8]) fails { Problem };
+}
+
+priv layer MacTabKey: TabKey needs { Keychain, Mac, Trust, std.Unsafe, std.sys.Random } {
+    fn load(create: bool, mut key: [u8]) fails { Problem } {
+        tab_key(create, mut key)?
+    }
+}
+
+// Both local builds use the same generic password in the default macOS
+// Keychain. Omitting kSecAttrSynchronizable keeps this item local.
+priv fn key_query(data: Option<MacRef>) -> Option<MacRef> needs { Trust, std.Unsafe } {
+    let query = Trust.dictionary(Trust.dictionary_class())
+    let service = Trust.string(Trust.string_class(), c"Rerack Chrome Tabs")?
+    let account = Trust.string(Trust.string_class(), c"encryption-key-v1")?
+    Trust.put(query, trust_constant(c"kSecClassGenericPassword")?, trust_constant(c"kSecClass")?)
+    Trust.put(query, service, trust_constant(c"kSecAttrService")?)
+    Trust.put(query, account, trust_constant(c"kSecAttrAccount")?)
+    if data is .Some(value) {
+        Trust.put(query, value, trust_constant(c"kSecValueData")?)
+    } else {
+        Trust.put(query, trust_constant(c"kCFBooleanTrue")?, trust_constant(c"kSecReturnData")?)
+    }
+    .Some(query)
+}
+
+priv fn key_problem() -> Problem {
+    Problem { text: "Cannot access the Rerack Chrome Tabs key. Unlock your macOS Keychain and allow access, or continue without tabs." }
+}
+
+@derive(Copy)
+priv enum KeyOperation { Read, ReadOrCreate, Add }
+
+// A false result authorizes exactly one follow-up operation. Never replace
+// an existing key, including after a cancelled prompt or an invalid result.
+priv fn key_success(status: i32, operation: KeyOperation) -> bool fails { Problem } {
+    if status == 0 { return true }
+    if status == -25300 { // errSecItemNotFound
+        if operation is .ReadOrCreate { return false }
+        if operation is .Read {
+            fail Problem { text: "The Rerack Chrome Tabs key is missing from Keychain. Restore windows without tabs." }
+        }
+    }
+    if status == -25299 && operation is .Add { return false } // errSecDuplicateItem
+    fail key_problem()
+}
+
+priv fn copy_tab_key(data: MacRef, mut key: [u8]) needs { Mac, Keychain } fails { Problem } {
+    if key.len() != 32 || Mac.type_id(data) != Keychain.data_type() || Keychain.length(data) != 32 {
+        fail Problem { text: "Invalid Rerack Chrome Tabs key in Keychain. Continue without tabs." }
+    }
+    Keychain.extract(data, move DataRange { start: 0, length: 32 }, mut key)
+}
+
+priv fn read_tab_key(create: bool, mut key: [u8]) -> bool
+    needs { Keychain, Mac, Trust, std.Unsafe } fails { Problem } {
+    let .Some(query) = key_query(.None) else { fail key_problem() }
+    let raw: u64 = 0
+    let status = Keychain.lookup(query, mut raw)
+    if !key_success(status, if create { .ReadOrCreate } else { .Read })? { return false }
+    if raw == 0 { fail key_problem() }
+    let data = MacRef { raw }
+    defer Mac.release(data)
+    copy_tab_key(data, mut key)?
+    true
+}
+
+fn tab_key(create: bool, mut key: [u8])
+    needs { Keychain, Mac, Trust, std.Unsafe, std.sys.Random } fails { Problem } {
+    if key.len() != 32 { fail key_problem() }
+    let pool = Mac.new_pool(Mac.pool_class())
+    defer Mac.drain(pool)
+    if read_tab_key(create, mut key)? { return }
+    let random = std.sys.Random.bytes(32) catch {
+        _ => fail Problem { text: "Could not generate a secure key for Chrome tabs." }
+    }
+    defer random.zeroize()
+    if random.len() != 32 { fail key_problem() }
+    let .Some(data) = Keychain.data(0, random.view_of(), 32) else { fail key_problem() }
+    defer Mac.release(data)
+    let .Some(attributes) = key_query(.Some(data)) else { fail key_problem() }
+    if key_success(Keychain.add(attributes, 0), .Add)? {
+        copy_tab_key(data, mut key)?
+    } else {
+        // A concurrent save created the item. Use its key, never our candidate.
+        let _ = read_tab_key(false, mut key)?
+    }
+}
+
+test "Keychain creates only on a missing save key and retries only a duplicate add" {
+    assert key_success(0, .Read)? && key_success(0, .Add)?
+    assert !key_success(-25300, .ReadOrCreate)?
+    assert !key_success(-25299, .Add)?
+    assert (try key_success(-25300, .Read)).is_err()
+    assert (try key_success(-25300, .Add)).is_err()
+    assert (try key_success(-25299, .ReadOrCreate)).is_err()
+    for denied in [-128i32, -25293, -25308, -34018] {
+        assert (try key_success(denied, .ReadOrCreate)).is_err()
+        assert (try key_success(denied, .Add)).is_err()
+    }
+}
+
+// Inspect dictionaries and synthetic CFData only. Never call SecItem in tests.
+priv fn check_key_queries(data: MacRef) -> Option<bool> needs { Mac, Trust, std.Unsafe } {
+    let read = key_query(.None)?
+    let add = key_query(.Some(data))?
+    for query in [read, add] {
+        if Mac.count(query) != 4 ||
+           !Mac.equal(Trust.get(query, trust_constant(c"kSecClass")?)?, trust_constant(c"kSecClassGenericPassword")?) ||
+           read_text(Trust.get(query, trust_constant(c"kSecAttrService")?)?) != "Rerack Chrome Tabs" ||
+           read_text(Trust.get(query, trust_constant(c"kSecAttrAccount")?)?) != "encryption-key-v1" { return .Some(false) }
+    }
+    .Some(Mac.equal(Trust.get(read, trust_constant(c"kSecReturnData")?)?, trust_constant(c"kCFBooleanTrue")?) &&
+          Mac.equal(Trust.get(add, trust_constant(c"kSecValueData")?)?, data))
+}
+
+test "Keychain queries and key extraction use a single local 32-byte password" {
+    provide { Keychain, Mac, Trust, std.Unsafe } {
+        let pool = Mac.new_pool(Mac.pool_class())
+        defer Mac.drain(pool)
+        let source: [u8; 33] = [42; 33]
+        source[0] = 0
+        source[31] = 255
+        let key: [u8; 32] = [0; 32]
+        assert (try copy_tab_key(Mac.boolean(Mac.numbers(), true), mut key)).is_err()
+        for n in [31i64, 33, 32] {
+            let .Some(data) = Keychain.data(0, source, n) else { assert false; return }
+            defer Mac.release(data)
+            if n != 32 {
+                assert (try copy_tab_key(data, mut key)).is_err()
+                continue
+            }
+            assert check_key_queries(data) ?? false
+            assert (try copy_tab_key(data, mut key[0..31])).is_err()
+            copy_tab_key(data, mut key)?
+            for i in 0..32 { assert key[i] == source[i] }
+        }
+    }
+}

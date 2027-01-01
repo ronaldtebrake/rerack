@@ -26,6 +26,7 @@ pub struct Layout {
     apps: Vec<str> = []
     tabs: bool = false
     workspace: bool = false
+    encrypted_tabs: Option<EncryptedTabs> = .None
 }
 
 test "a layout with geometry alone does not opt into browser or Dock access" {
