@@ -9,32 +9,36 @@
 
 Open source. Compiled on your Mac. No account, telemetry or network requests from Rerack.
 
+[Roadmap](ROADMAP.md) · [Raycast Store progress](docs/raycast-store.md)
+
 ## Install the Raycast extension
 
-You'll need an Apple Silicon Mac running macOS 15 or later, Xcode Command Line Tools, [Blood](https://github.com/anomalyco/blood#get-started), [Raycast](https://www.raycast.com/) and [Node.js](https://nodejs.org/) 22.22.2 or newer with npm. Blood may ask to install the compiler pinned in [package.blood](package.blood).
+The extension includes Rerack's Swift window manager. To build it locally, use a Mac running macOS 15 or later with [Raycast](https://www.raycast.com/), full [Xcode](https://developer.apple.com/xcode/) with Swift 6, and [Node.js](https://nodejs.org/) 22.22.2 or newer with npm. Open Xcode once to complete setup.
 
-**First install** — run this line in Terminal from the folder where you want to keep the source.
+**First install** — run this in Terminal from the folder where you want to keep the source.
 
 ```sh
 git clone https://github.com/ronaldtebrake/rerack.git && npm --prefix rerack/raycast run setup
 ```
 
-**Already cloned the repo?** From the repository root, run `npm --prefix raycast run setup`. Setup installs the locked npm dependencies, compiles the Blood executable locally, builds the extension and exits. Search for **Rerack** in Raycast. Open **Window Access** to check the apps you want to save and Mission Control for switching desktops.
+**Already cloned the repo?** From the repository root, run `npm --prefix raycast run setup`. The first build downloads the locked dependencies and can take several minutes. Raycast compiles Swift from source and installs the extension locally. No separate CLI installation is required.
+
+Search for **Rerack** in Raycast. Open **Window Access** to check the apps you want to save and Mission Control for switching desktops.
 
 **Update** — from the repository root, run `git pull --ff-only && npm --prefix raycast run setup`.
 
-For terminal use alone, [build the CLI](#use-the-cli) with Blood. You can skip Raycast and Node.js.
+For terminal use alone, [build the CLI](#use-the-cli) with Swift Package Manager. You can skip Raycast and Node.js.
 
 ## Save and restore in Raycast
 
 1. **Save.** Arrange your windows across your desktops. Open **Save Window Layout**, enter a name like `work` and press **⌘ Return**.
-2. **Restore.** From any desktop, open **Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions.
+2. **Restore.** From any desktop, open **Rerack Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions.
 
 One layout can contain a terminal and editor on Desktop 1, plus Slack and two side-by-side browser windows on Desktop 3. Restore uses Mission Control to visit desktops that need changes and tries to return you to the desktop you started on. Let it finish before switching desktops yourself.
 
 ### Other actions
 
-In **Window Layouts**, press **⌘ K** to see all actions.
+In **Rerack Window Layouts**, press **⌘ K** to see all actions.
 
 | Action | What it does |
 | --- | --- |
@@ -60,34 +64,37 @@ Raycast and your terminal can have different permissions. Check access from the 
 
 ## Use the CLI
 
-From the repository root, run `blood run -- demo` to print two simulated layouts without requesting permissions. Build the standalone CLI with `blood build --release`.
+The CLI and Raycast share layouts and undo history. From the repository root, run `swift run rerack demo` to print two simulated layouts without requesting permissions. The CLI has no third-party dependencies.
 
 ```sh
-./rerack apps
-./rerack allow com.apple.Terminal
-./rerack save code
-./rerack code --dry-run
-./rerack code
-./rerack undo
+swift build -c release
+.build/release/rerack apps
+.build/release/rerack allow com.apple.Terminal
+.build/release/rerack save code
+.build/release/rerack code --dry-run
+.build/release/rerack code
+.build/release/rerack undo
 ```
 
-Use the bundle IDs from `./rerack apps` with `allow`. Without a filter, Rerack saves accessible apps across desktops. To select specific apps, repeat `--app`.
+Use the bundle IDs from `apps` with `allow`. Without a filter, Rerack saves accessible apps across desktops. To select specific apps, repeat `--app`.
 
 ```sh
-./rerack save browsers --app com.apple.Safari --app com.google.Chrome
-./rerack browsers
+swift run rerack save browsers --app com.apple.Safari --app com.google.Chrome
+swift run rerack browsers
 ```
 
-| Command | What it does |
+The following arguments work with either `swift run rerack` or `.build/release/rerack`.
+
+| Arguments | What happens |
 | --- | --- |
-| `./rerack save` · `./rerack` | Save or restore the layout named `default`. |
-| `./rerack save code --force` | Replace a layout with the current arrangement. |
-| `./rerack code` | Reopen missing apps and restore their windows. |
-| `./rerack undo --dry-run` | Preview an undo without applying it. |
-| `./rerack list` · `./rerack show code` | List names or inspect a saved layout. |
-| `./rerack delete code` | Delete a layout. The undo record is separate. |
+| `save` or no arguments | Save or restore the layout named `default`, respectively. |
+| `save code --force` | Replace a layout with the current arrangement. |
+| `code` | Reopen missing apps and restore their windows. |
+| `undo --dry-run` | Preview an undo without applying it. |
+| `list` or `show code` | List names or inspect a saved layout. |
+| `delete code` | Delete a layout. The undo record is separate. |
 
-Use `./rerack restore NAME` when a name is also a command. For JSON output, append `--json` to `apps`, `list`, `show`, or a restore or undo preview. Use `list --json --details` to include counts. Exit status `0` means success, `1` means an I/O failure, `2` means invalid input or an unmet requirement, and `3` indicates skipped or unverified placements.
+Use `restore NAME` when a name is also a command. For JSON output, append `--json` to `apps`, `list`, `show`, or a restore or undo preview. Use `list --json --details` to include counts. Exit status `0` means success, `1` means an I/O failure, `2` means invalid input or an unmet requirement, and `3` indicates skipped or unverified placements.
 
 ## What gets restored
 
@@ -107,30 +114,26 @@ Layouts are owner-only JSON files in `~/Library/Application Support/Rerack/layou
 
 ## Development
 
-The TypeScript and React code presents Raycast’s lists, forms and actions. Blood handles window discovery, permissions, matching, placement, storage and undo. The extension and CLI share saved layouts.
+The [Swift core](raycast/swift/Sources/RerackCore/) handles window discovery, permissions, matching, placement, storage and undo. The [root package](Package.swift) compiles the CLI from those sources. The [extension package](raycast/swift/Package.swift) builds the same code through [Raycast’s Swift integration](https://github.com/raycast/extensions-swift-tools). TypeScript and React present Raycast’s lists, forms and actions.
 
-For live extension development, run `npm --prefix raycast run dev` after setup. Restart it after editing Blood source to recompile the bundled executable.
-
-[package.blood](package.blood) pins the compiler. Once the compiler and npm dependencies are installed, you can run these checks offline from the repository root.
+After setup, run `npm --prefix raycast run dev` for live extension development. To check the CLI, the core and the packaged extension, run these commands from the repository root.
 
 ```sh
-blood check
-blood lint
-blood test
-blood build --release
+swift test
+swift build -c release
 ./tests/cli.sh
-(cd raycast && npm test)
+npm --prefix raycast test
 ```
 
-The extension test builds the package and exercises its connection to the bundled Blood executable. Automated tests use simulated windows. To try the same simulation in an isolated subshell, run the following.
+The extension test builds the distribution package and exercises its compiled Swift helper. Automated desktop tests use synthetic windows. Try the same simulation in an isolated subshell.
 
 ```sh
 (
   export RERACK_DEMO=1
-  ./rerack list
-  ./rerack code
-  ./rerack review --dry-run
-  ./rerack undo
+  .build/release/rerack list
+  .build/release/rerack code
+  .build/release/rerack review --dry-run
+  .build/release/rerack undo
 )
 ```
 
@@ -138,4 +141,4 @@ Simulated layouts and history stay in a separate `Demo` directory. To change the
 
 ## License
 
-[MIT](LICENSE). The [Blood notices](ThirdParty/Blood/) accompany binary distributions.
+[MIT](LICENSE).

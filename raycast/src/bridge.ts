@@ -1,5 +1,3 @@
-import { execFile } from "node:child_process";
-
 export type LayoutInfo = {
   name: string;
   windows: number;
@@ -19,26 +17,17 @@ export type Preview = {
   displays: { id: string; area: Frame }[];
 };
 
-// This boundary only translates the Blood CLI's exit statuses and JSON.
-// Arguments stay separate, including names that resemble flags or subcommands.
-export function createClient(binary: string) {
-  function run(args: string[], allowPartial = false): Promise<string> {
-    return new Promise((resolve, reject) => {
-      execFile(binary, args, { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-        if (!err || (err.code === 3 && allowPartial)) {
-          resolve(stdout.trim());
-          return;
-        }
-        if (err.code === "ENOENT" || err.code === "EACCES") {
-          reject(new Error("The Rerack executable is missing or cannot run. Rebuild the extension."));
-          return;
-        }
-        // Blood reports the specific app and remedy on stderr, followed by
-        // placement counts on stdout for a partial restore or undo.
-        const detail = err.code === 3 ? [stderr.trim(), stdout.trim()].filter(Boolean).join("\n") : stderr.trim();
-        reject(new Error(detail.replace(/^rerack: /, "") || "Rerack could not complete the command."));
-      });
-    });
+type CommandResult = { code: number; output: string; error: string };
+
+// Swift handles the same argument array and exit codes as the standalone CLI.
+export function createClient(invoke: (args: string[]) => Promise<string>) {
+  async function run(args: string[], allowPartial = false): Promise<string> {
+    const { code, output, error } = JSON.parse(await invoke(args)) as CommandResult;
+    if (code === 0 || (code === 3 && allowPartial)) return output.trim();
+
+    // A partial restore includes both the app-specific error and placement counts.
+    const detail = code === 3 ? [error.trim(), output.trim()].filter(Boolean).join("\n") : error.trim();
+    throw new Error(detail.replace(/^rerack: /, "") || "Rerack could not complete the command.");
   }
 
   async function json<T>(args: string[], allowPartial = false): Promise<T> {

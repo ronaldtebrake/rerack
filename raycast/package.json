@@ -2,23 +2,27 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "rerack",
   "title": "Rerack",
-  "description": "Save and restore window layouts across Mac desktops.",
+  "description": "Restore window positions across existing macOS Spaces and displays, reopen missing apps, preview changes and undo window moves.",
   "icon": "rerack.png",
-  "author": "ronaldtebrake",
+  "author": "ronald_te_brake",
+  "platforms": [
+    "macOS"
+  ],
   "categories": [
     "Productivity",
-    "Window Management"
+    "System"
   ],
   "license": "MIT",
   "commands": [
     {
       "name": "layouts",
-      "title": "Window Layouts",
-      "subtitle": "Rerack",
+      "title": "Rerack Window Layouts",
       "description": "Preview a layout or restore it and reopen missing apps.",
       "keywords": [
         "restore",
         "desktop",
+        "spaces",
+        "displays",
         "workspace",
         "windows"
       ],
@@ -55,13 +59,10 @@
     "typescript": "~5.9.3"
   },
   "scripts": {
-    "native": "cd .. && blood build --release -o raycast/assets/rerack && cp -R LICENSE ThirdParty raycast/assets/",
-    "presetup": "command -v blood >/dev/null || (echo 'Install Blood and add it to PATH. See https://github.com/anomalyco/blood#get-started' >&2 && exit 1)",
-    "setup": "npm ci --ignore-scripts --include=dev --engine-strict --no-audit --no-fund && npm run native && ray build -e dist --exit-on-error && echo 'Installed locally. Search for Rerack in Raycast.'",
-    "prebuild": "npm run native",
-    "build": "ray build -e dist -o dist",
-    "predev": "npm run native",
+    "setup": "npm ci --ignore-scripts --include=dev --engine-strict --no-audit --no-fund && ray build -e dist --exit-on-error && echo 'Installed locally. Search for Rerack in Raycast.'",
+    "build": "ray build -e dist -o dist --exit-on-error",
     "dev": "ray develop",
+    "lint": "ray lint --exit-on-error",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
     "test": "node --experimental-strip-types --test tests/bridge.test.mjs"

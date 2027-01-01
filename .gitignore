@@ -1,13 +1,13 @@
-/rerack
-.blood/
+.build/
+.swiftpm/
 .DS_Store
 *.o
+*.profraw
 /raycast/node_modules/
 /raycast/dist/
-/raycast/assets/rerack
-/raycast/assets/LICENSE
-/raycast/assets/ThirdParty/
 /raycast/raycast-env.d.ts
+/raycast/swift/.raycast-swift-build/
+/raycast/assets/compiled_raycast_swift/
 
 # Local data when the project directory is used as RERACK_HOME
 /Demo/

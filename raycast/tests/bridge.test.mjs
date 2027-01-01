@@ -1,31 +1,32 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { test } from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createClient } from "../src/bridge.ts";
 
-test("the extension bundles the Rerack license and Blood notices", async () => {
-  for (const file of [
-    "LICENSE",
-    "ThirdParty/Blood/LICENSE",
-    "ThirdParty/Blood/THIRD-PARTY-NOTICES.md",
-    "ThirdParty/Blood/UNICODE-LICENSE.txt",
-  ]) {
-    const bundled = await readFile(new URL(`../dist/assets/${file}`, import.meta.url));
-    const source = await readFile(new URL(`../../${file}`, import.meta.url));
-    assert.deepEqual(bundled, source, file);
-  }
+const execute = promisify(execFile);
+const assets = new URL("../dist/assets/", import.meta.url);
+const binary = fileURLToPath(new URL("compiled_raycast_swift/swift", assets));
+
+test("the extension ships only the icon and the helper compiled by Raycast", async () => {
+  assert.deepEqual((await readdir(assets)).sort(), ["compiled_raycast_swift", "rerack.png"]);
+  assert.deepEqual(await readdir(new URL("compiled_raycast_swift/", assets)), ["swift"]);
 });
 
-test("the Raycast client drives the packaged Blood executable", async (t) => {
+test("the Raycast client drives the packaged Swift helper", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "rerack extension "));
   t.after(() => rm(root, { recursive: true, force: true }));
-  process.env.RERACK_HOME = root;
-  process.env.RERACK_DEMO = "1";
-  const binary = fileURLToPath(new URL("../dist/assets/rerack", import.meta.url));
-  const client = createClient(binary);
+  const env = { ...process.env, RERACK_HOME: root, RERACK_DEMO: "1", LLVM_PROFILE_FILE: "/dev/null" };
+  // Match Raycast's Swift transport while keeping the test independent of Raycast's UI.
+  async function invoke(args) {
+    const { stdout } = await execute(binary, ["runRerack", JSON.stringify(args)], { env });
+    return JSON.parse(stdout);
+  }
+  const client = createClient(invoke);
 
   // Verify simulation before asking for app metadata or triggering a move.
   assert.deepEqual(await client.listLayouts(), [
@@ -55,6 +56,15 @@ test("the Raycast client drives the packaged Blood executable", async (t) => {
   const layout = JSON.parse(await readFile(saved, "utf8"));
   const savedChrome = layout.layout.windows.find((slot) => slot.bundle === "demo.Chrome");
   assert.ok(savedChrome);
+  // Only geometry and app metadata should cross the bridge, even for an older file.
+  const extra = structuredClone(layout);
+  extra.layout.tabs = "ignored";
+  extra.layout.windows.find((slot) => slot.bundle === "demo.Chrome").tabs = ["ignored"];
+  await writeFile(saved, JSON.stringify(extra));
+  const shown = JSON.parse(await invoke(["show", "--json", "--", "Daily desk"]));
+  assert.equal(shown.code, 0);
+  assert.deepEqual(JSON.parse(shown.output), layout.layout);
+  assert.doesNotMatch(JSON.stringify(await client.previewLayout("Daily desk")), /ignored/);
   const active = join(root, "Demo", "desktop", "active.json");
   const desktop = JSON.parse(await readFile(active, "utf8"));
   desktop.layout.windows = desktop.layout.windows.filter((slot) => slot.bundle !== "demo.Chrome");

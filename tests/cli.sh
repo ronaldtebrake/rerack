@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-bin=./rerack
+bin=${RERACK_BIN:-./.build/release/rerack}
 RERACK_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rerack-test.XXXXXXXX")
 export RERACK_HOME RERACK_DEMO=1
 trap 'rm -rf "$RERACK_HOME"' 0
