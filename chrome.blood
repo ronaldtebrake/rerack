@@ -1,0 +1,179 @@
+namespace rerack
+
+// Bound the number of pages a single saved layout can request across all windows.
+priv const MAX_TABS: u64 = 512
+
+fn saved_tab_count(layout: Layout) -> u64 {
+    let count: u64 = 0
+    for window in layout.windows { count += window.tabs.len() }
+    count
+}
+
+// Bind a Raycast confirmation to the exact snapshot it listed, without
+// sending Chrome URLs to the extension or back as command arguments.
+fn tab_revision(layout: Layout) -> str {
+    if saved_tab_count(layout) == 0 { return "" }
+    let data = std.bytes.of_str(std.json.encode(layout))
+    std.enc.hex_32(std.crypto.sha256(data.view_of()))
+}
+
+// Chrome returns serialized URLs. Reject anything that needs repair before
+// handing it back to Chrome, including whitespace and command-line flags.
+priv fn tab_href(url: str) -> Option<str> {
+    if url.len() > 8192 || (!url.starts_with("https://") && !url.starts_with("http://")) {
+        return .None
+    }
+    for i in 0..url.len() {
+        if url.byte(i) <= 32 || url.byte(i) >= 127 { return .None }
+    }
+    let page = (try std.url.parse(url)).ok()?
+    if page.host.is_empty() || page.host.len() > 253 || !page.userinfo.is_empty() ||
+       (page.text != url && page.origin() != url) { return .None }
+    .Some(page.text)
+}
+
+fn valid_tab(url: str) -> bool { tab_href(url).is_some() }
+
+test "Chrome tabs retain paths, queries and fragments and reject unsafe launch arguments" {
+    assert valid_tab("https://docs.example.org/a%20b?q=123&lang=en#part")
+    assert valid_tab("http://localhost:3000/project/@user")
+    assert valid_tab("https://example.org")
+    let prefix = "https://example.org/"
+    let tail = std.text.repeat("x", 8192 - prefix.len())
+    let limit = "$prefix$tail"
+    assert valid_tab(limit) && !valid_tab("${limit}x")
+    for text in ["about:blank", "chrome://history", "file:///tmp/test", "javascript:void(0)",
+                 "https://user:pass@example.org/", "blob:https://example.org/a", "--app=bad",
+                 "https://@example.org/", "https:///extra", "https://", "https://example.org/a b",
+                 "https://example.org/\n", "https://e\txample.org/", "https://a.org\\@example.org/"] {
+        assert !valid_tab(text)
+    }
+}
+
+// Chrome exposes these selectors through its native scripting dictionary.
+pub extern service Browser {
+    @objc_class("SBApplication") fn application() -> MacRef
+    @objc("applicationWithProcessIdentifier:") fn chrome(cls: MacRef, pid: i32) -> Option<MacRef>
+    @objc("setTimeout:") fn timeout(app: MacRef, ticks: i64)
+    @objc("windows") fn windows(app: MacRef) -> Option<MacRef>
+    @objc("get") fn resolve(elements: MacRef) -> Option<MacRef>
+    @objc("bounds") fn bounds(window: MacRef) -> Frame
+    @objc("mode") fn mode(window: MacRef) -> Option<MacRef>
+    @objc("tabs") fn tabs(window: MacRef) -> Option<MacRef>
+    @objc("URL") fn url(tab: MacRef) -> Option<MacRef>
+    @objc("classForScriptingClass:") fn tab_class(app: MacRef, name: MacRef) -> Option<MacRef>
+    @objc_class("NSMutableDictionary") fn dictionaries() -> MacRef
+    @objc("dictionary") fn properties(cls: MacRef) -> MacRef
+    @objc("setObject:forKey:") fn put(dict: MacRef, value: MacRef, key: MacRef)
+    @objc("alloc") fn allocate(cls: MacRef) -> Option<MacRef>
+    @objc("initWithProperties:") fn init_tab(obj: MacRef, properties: MacRef) -> Option<MacRef>
+    @objc("release") fn release(tab: MacRef)
+}
+
+// Resolve window references before matching so reordering Chrome's windows
+// cannot change whose tabs we read or where we add new ones.
+priv fn normal_tabs(app: MacRef, rect: Frame) -> Option<MacRef> needs { Mac, Browser } {
+    if !valid(rect) { return .None }
+    Browser.timeout(app, 120)
+    let windows = Browser.resolve(Browser.windows(app)?)?
+    let count = Mac.count(windows)
+    if count > 256 { return .None }
+    let found: Option<MacRef> = .None
+    for i in 0..count {
+        let window = Mac.at(windows, i)
+        let frame = Browser.bounds(window)
+        if !valid(frame) { return .None }
+        if !near(frame, rect) { continue }
+        if found.is_some() { return .None }
+        found = .Some(window)
+    }
+    let window = found?
+    if read_text(Browser.mode(window)?) != "normal" { return .None }
+    Browser.tabs(window)
+}
+
+priv fn tab_urls(collection: MacRef) -> Option<Vec<str>> needs { Mac, Browser } {
+    let tabs = Browser.resolve(collection)?
+    if Mac.count(tabs) == 0 { return .None }
+    let result: Vec<str> = []
+    let bytes: [u8; 8193] = [0; 8193]
+    for i in 0..Mac.count(tabs) {
+        let url = Browser.url(Mac.at(tabs, i))?
+        if !Mac.utf8(url, mut bytes, 8193, 0x08000100) { continue }
+        let n: u64 = 0
+        while n < 8193 && bytes[n] != 0 { n += 1 }
+        let text = std.text.from_utf8_slice(bytes[0..n]) ?? ""
+        if tab_href(text) is .Some(href) { result.push(move href) }
+    }
+    .Some(result)
+}
+
+fn chrome_tabs(pid: i32, rect: Frame) -> Vec<str> needs { Mac, Browser } {
+    if pid <= 0 { return [] }
+    let .Some(app) = Browser.chrome(Browser.application(), pid) else { return [] }
+    let .Some(tabs) = normal_tabs(app, rect) else { return [] }
+    tab_urls(tabs) ?? []
+}
+
+// Preserve duplicate tabs that were intentionally open. Count existing
+// copies before adding any more and leave unrelated tabs alone.
+priv fn missing_tabs(saved: Vec<str>, current: Vec<str>) -> Option<Vec<str>> {
+    let counts: std.Map<str, u64> = std.Map.new()
+    for url in current {
+        let n = counts.lookup(url) ?? 0
+        counts.insert(url.clone(), n + 1)
+    }
+    let missing: Vec<str> = []
+    for url in saved {
+        let href = tab_href(url)?
+        let n = counts.lookup(href) ?? 0
+        if n == 0 { missing.push(move href) }
+        else { counts.insert(move href, n - 1) }
+    }
+    .Some(missing)
+}
+
+fn restore_tabs(pid: i32, rect: Frame, saved: Vec<str>) -> bool needs { Mac, Browser, std.sys.Clock } {
+    if saved.is_empty() { return true }
+    if pid <= 0 || saved.len() > MAX_TABS { return false }
+    let .Some(app) = Browser.chrome(Browser.application(), pid) else { return false }
+    let .Some(tabs) = normal_tabs(app, rect) else { return false }
+    let .Some(current) = tab_urls(tabs) else { return false }
+    let .Some(missing) = missing_tabs(saved, current) else { return false }
+    if missing.is_empty() { return true }
+    let .Some(cls) = Browser.tab_class(app, native_text(c"tab")) else { return false }
+    for url in missing {
+        let props = Browser.properties(Browser.dictionaries())
+        provide { std.mem.Arena } {
+            let bytes = std.ffi.CStr.from_str(url) catch { std.Malformed { .. } => return false }
+            Browser.put(props, native_text(bytes), native_text(c"URL"))
+        }
+        let .Some(obj) = Browser.allocate(cls) else { return false }
+        let .Some(tab) = Browser.init_tab(obj, props) else { return false }
+        Mac.append(tabs, tab)
+        Browser.release(tab)
+    }
+    // Re-read the same collection. Retry observation only, never insertion.
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 2000 {
+        if tab_urls(tabs) is .Some(after) {
+            if missing_tabs(saved, after) is .Some(rest) && rest.is_empty() { return true }
+        }
+        std.time.sleep(std.time.millis(100))
+    }
+    false
+}
+
+test "tab restore fills gaps once, keeps extras and is safe to repeat" {
+    let a = "https://example.org/a"
+    let b = "https://example.org/b?filter=1#title"
+    let c = "https://example.org/c"
+    let saved: Vec<str> = [a.clone(), b.clone(), a.clone(), c.clone(), "https://example.org"]
+    let live: Vec<str> = ["https://example.org/", b, "http://localhost:3000/extra"]
+    let .Some(missing) = missing_tabs(saved, live) else { assert false; return }
+    assert missing.len() == 3 && missing[0] == a && missing[1] == a && missing[2] == c
+    for url in missing { live.push(url.clone()) }
+    let .Some(rest) = missing_tabs(saved, live) else { assert false; return }
+    assert rest.is_empty()
+    assert missing_tabs([a, "file:///tmp/test"], []).is_none()
+}

@@ -1,0 +1,17 @@
+/rerack
+.blood/
+.DS_Store
+*.o
+/raycast/node_modules/
+/raycast/dist/
+/raycast/assets/rerack
+/raycast/raycast-env.d.ts
+
+# Local data when the project directory is used as RERACK_HOME
+/Demo/
+/layouts/
+/history/
+/.actions.lock
+.env
+.env.*
+*.log

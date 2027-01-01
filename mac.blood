@@ -1,0 +1,322 @@
+namespace rerack
+
+// A borrowed, non-null Objective-C or Core Foundation reference. Calls with
+// Create/Copy ownership are paired with a release in this module.
+@repr(transparent) @derive(Copy)
+pub struct MacRef { priv raw: u64 }
+
+@repr(C) @derive(Copy)
+struct Pair { a: f64, b: f64 }
+
+pub extern service Mac {
+    @objc_class("NSFileManager") fn manager_class() -> MacRef
+    @objc("defaultManager") fn manager(cls: MacRef) -> MacRef
+    @objc("attributesOfItemAtPath:error:") fn attributes(manager: MacRef, path: MacRef, error: u64) -> Option<MacRef>
+    @objc("fileOwnerAccountID") fn owner(attributes: MacRef) -> Option<MacRef>
+    fn uid() -> u32 = "geteuid"
+
+    fn perform(element: MacRef, action: MacRef) -> i32 = "AXUIElementPerformAction"
+    fn main_display() -> u32 = "CGMainDisplayID"
+    fn display_bounds(number: u32) -> Frame = "CGDisplayBounds"
+    fn display_uuid(number: u32) -> Option<MacRef> = "CGDisplayCreateUUIDFromDisplayID"
+    fn uuid_string(allocator: u64, uuid: MacRef) -> Option<MacRef> = "CFUUIDCreateString"
+    fn number_type() -> u64 = "CFNumberGetTypeID"
+    @objc("unsignedIntValue") fn unsigned(number: MacRef) -> u32
+    @objc_class("NSScreen") fn screen_class() -> MacRef
+    @objc("screens") fn screens(cls: MacRef) -> MacRef
+    @objc("deviceDescription") fn device_description(screen: MacRef) -> MacRef
+
+    @objc_class("NSAutoreleasePool") fn pool_class() -> MacRef
+    @objc("new") fn new_pool(cls: MacRef) -> MacRef
+    @objc("drain") fn drain(pool: MacRef)
+    @objc_class("NSRunLoop") fn loop_class() -> MacRef
+    @objc("mainRunLoop") fn main_loop(cls: MacRef) -> MacRef
+    @objc_class("NSDate") fn date_class() -> MacRef
+    @objc("dateWithTimeIntervalSinceNow:") fn future(cls: MacRef, seconds: f64) -> MacRef
+    @objc("runUntilDate:") fn run_until(loop_ref: MacRef, date: MacRef)
+
+    @objc_class("NSString") fn strings() -> MacRef
+    @objc("stringWithUTF8String:") fn string(cls: MacRef, bytes: std.ffi.CStr) -> MacRef
+    fn utf8(obj: MacRef, @ptr mut bytes: [u8], cap: i64, encoding: u32) -> bool = "CFStringGetCString"
+
+    @objc_class("NSWorkspace") fn workspace_class() -> MacRef
+    @objc("sharedWorkspace") fn shared(cls: MacRef) -> MacRef
+    @objc("runningApplications") fn running(ws: MacRef) -> MacRef
+    @objc("count") fn count(array: MacRef) -> u64
+    @objc("objectAtIndex:") fn at(array: MacRef, i: u64) -> MacRef
+    @objc("activationPolicy") fn policy(app: MacRef) -> i64
+    @objc("isHidden") fn hidden(app: MacRef) -> bool
+    @objc("isTerminated") fn terminated(app: MacRef) -> bool
+    @objc("bundleIdentifier") fn bundle(app: MacRef) -> Option<MacRef>
+    @objc("processIdentifier") fn pid(app: MacRef) -> i32
+
+    @objc("URLForApplicationWithBundleIdentifier:") fn app_url(ws: MacRef, bundle: MacRef) -> Option<MacRef>
+    @objc("isFileURL") fn local(url: MacRef) -> bool
+    @objc("pathExtension") fn ext(url: MacRef) -> Option<MacRef>
+    @objc_class("NSBundle") fn bundle_class() -> MacRef
+    @objc("bundleWithURL:") fn app_bundle(cls: MacRef, url: MacRef) -> Option<MacRef>
+    @objc_class("NSWorkspaceOpenConfiguration") fn config_class() -> MacRef
+    @objc("configuration") fn config(cls: MacRef) -> MacRef
+    @objc("setCreatesNewApplicationInstance:") fn new_instance(config: MacRef, flag: bool)
+    @objc("createsNewApplicationInstance") fn creates_instance(config: MacRef) -> bool
+    @objc_class("NSMutableArray") fn arrays() -> MacRef
+    @objc("array") fn array(cls: MacRef) -> MacRef
+    @objc("addObject:") fn append(array: MacRef, value: MacRef)
+    @objc("setArguments:") fn set_arguments(config: MacRef, args: MacRef)
+    @objc("arguments") fn arguments(config: MacRef) -> MacRef
+    @objc_class("NSNumber") fn numbers() -> MacRef
+    @objc("numberWithBool:") fn boolean(cls: MacRef, value: bool) -> MacRef
+    @objc("setActivates:") fn activate(config: MacRef, flag: bool)
+    @objc("setPromptsUserIfNeeded:") fn prompts(config: MacRef, flag: bool)
+    @objc("openApplicationAtURL:configuration:completionHandler:")
+    fn launch(ws: MacRef, url: MacRef, config: MacRef, callback: u64)
+
+    fn app(pid: i32) -> Option<MacRef> = "AXUIElementCreateApplication"
+    fn timeout(element: MacRef, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    fn attribute(element: MacRef, key: MacRef, mut value: u64) -> i32 = "AXUIElementCopyAttributeValue"
+    fn writable(element: MacRef, key: MacRef, mut flag: u8) -> i32 = "AXUIElementIsAttributeSettable"
+    fn set(element: MacRef, key: MacRef, value: MacRef) -> i32 = "AXUIElementSetAttributeValue"
+    fn make(kind: u32, pair: Pair) -> Option<MacRef> = "AXValueCreate"
+    fn unpack(value: MacRef, kind: u32, mut pair: Pair) -> bool = "AXValueGetValue"
+    fn ax_type() -> u64 = "AXValueGetTypeID"
+    fn element_type() -> u64 = "AXUIElementGetTypeID"
+    fn type_id(obj: MacRef) -> u64 = "CFGetTypeID"
+    fn array_type() -> u64 = "CFArrayGetTypeID"
+    fn length(array: MacRef) -> i64 = "CFArrayGetCount"
+    fn item(array: MacRef, index: i64) -> Option<MacRef> = "CFArrayGetValueAtIndex"
+    fn flag_type() -> u64 = "CFBooleanGetTypeID"
+    fn flag(obj: MacRef) -> bool = "CFBooleanGetValue"
+    fn equal(a: MacRef, b: MacRef) -> bool = "CFEqual"
+    fn retain(obj: MacRef) -> MacRef = "CFRetain"
+    fn release(obj: MacRef) = "CFRelease"
+}
+
+pub struct App {
+    bundle: str
+    pid: i32
+    hidden: bool
+}
+
+fn native_text(text: std.ffi.CStr) -> MacRef needs { Mac } {
+    Mac.string(Mac.strings(), text)
+}
+
+fn read_text(obj: MacRef) -> str needs { Mac } {
+    let bytes: [u8; 512] = [0; 512]
+    if !Mac.utf8(obj, mut bytes, 512, 0x08000100) { return "" }
+    let n: u64 = 0
+    while n < 512 && bytes[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(bytes[0..n]) ?? ""
+}
+
+pub fn running_apps() -> Vec<App> needs { Mac } {
+    let list = Mac.running(Mac.shared(Mac.workspace_class()))
+    let apps: Vec<App> = []
+    for i in 0..Mac.count(list) {
+        let app = Mac.at(list, i)
+        if Mac.policy(app) != 0 || Mac.terminated(app) { continue }
+        let .Some(identifier) = Mac.bundle(app) else { continue }
+        let id = read_text(identifier)
+        if !layout_app(id) { continue }
+        apps.push(App { bundle: move id, pid: Mac.pid(app), hidden: Mac.hidden(app) })
+    }
+    apps
+}
+
+priv const CHROME_ID: str = "com.google.Chrome"
+
+priv fn launch_config(id: str, running: bool) -> MacRef needs { Mac } {
+    let cfg = Mac.config(Mac.config_class())
+    Mac.activate(cfg, true)
+    Mac.prompts(cfg, false)
+    if id == CHROME_ID && running {
+        // Ordinary app activation can select a window in a different Space.
+        // Launch Services only passes arguments to a new process. Chrome
+        // forwards this fixed request to the existing browser.
+        let args = Mac.array(Mac.arrays())
+        Mac.append(args, native_text(c"--new-window"))
+        Mac.append(args, native_text(c"about:blank"))
+        Mac.new_instance(cfg, true)
+        Mac.set_arguments(cfg, args)
+    }
+    cfg
+}
+
+// Launch only a locally installed .app resolved by exact bundle ID. No
+// document paths, URLs or terminal commands are accepted from layout files.
+pub fn open_app(id: str, running: bool) -> bool needs { Mac } {
+    if !layout_app(id) { return false }
+    launch_local_app(id, running)
+}
+
+// Only the desktop switcher can request this helper, never a saved layout.
+priv fn toggle_mission_control() -> bool needs { Mac } {
+    launch_local_app("com.apple.exposelauncher", false)
+}
+
+priv fn launch_local_app(id: str, running: bool) -> bool needs { Mac } {
+    let ws = Mac.shared(Mac.workspace_class())
+    provide { std.mem.Arena } {
+        let text = std.ffi.CStr.from_str(id) catch { std.Malformed { .. } => return false }
+        let key = native_text(text)
+        let .Some(url) = Mac.app_url(ws, key) else { return false }
+        let .Some(ext) = Mac.ext(url) else { return false }
+        if !Mac.local(url) || read_text(ext) != "app" { return false }
+        let .Some(app) = Mac.app_bundle(Mac.bundle_class(), url) else { return false }
+        let .Some(actual) = Mac.bundle(app) else { return false }
+        if !Mac.equal(actual, key) { return false }
+        let cfg = launch_config(id, running)
+        Mac.launch(ws, url, cfg, 0)
+        true
+    }
+}
+
+test "only running Chrome receives a fixed new-window request" {
+    provide { Mac } {
+        let pool = Mac.new_pool(Mac.pool_class())
+        defer Mac.drain(pool)
+        let cfg = launch_config(CHROME_ID, true)
+        let args = Mac.arguments(cfg)
+        assert Mac.creates_instance(cfg) && Mac.count(args) == 2
+        assert read_text(Mac.at(args, 0)) == "--new-window"
+        assert read_text(Mac.at(args, 1)) == "about:blank"
+        assert !Mac.creates_instance(launch_config(CHROME_ID, false))
+        assert !Mac.creates_instance(launch_config("com.example.Editor", true))
+    }
+}
+
+fn copy_attr(el: MacRef, key: std.ffi.CStr) -> Option<MacRef> needs { Mac } {
+    let raw: u64 = 0
+    if Mac.attribute(el, native_text(key), mut raw) != 0 || raw == 0 { return .None }
+    .Some(MacRef { raw: raw })
+}
+
+fn ax_flag(el: MacRef, key: std.ffi.CStr) -> Option<bool> needs { Mac } {
+    let obj = copy_attr(el, key)?
+    defer Mac.release(obj)
+    if Mac.type_id(obj) != Mac.flag_type() { return .None }
+    .Some(Mac.flag(obj))
+}
+
+fn ax_bool(el: MacRef, key: std.ffi.CStr) -> bool needs { Mac } {
+    ax_flag(el, key) ?? false
+}
+
+// Keep unknown windows in overlap counts, but require positive evidence of
+// their minimized state before moving a window or opening any tabs.
+fn verified_minimized(el: MacRef, expected: bool) -> bool needs { Mac } {
+    let .Some(value) = ax_flag(el, c"AXMinimized") else { return false }
+    value == expected
+}
+
+fn settable(el: MacRef, key: std.ffi.CStr) -> bool needs { Mac } {
+    let flag: u8 = 0
+    Mac.writable(el, native_text(key), mut flag) == 0 && flag != 0
+}
+
+fn eligible(el: MacRef, minimized: bool = false) -> bool needs { Mac } {
+    let .Some(role) = copy_attr(el, c"AXSubrole") else { return false }
+    defer Mac.release(role)
+    Mac.equal(role, native_text(c"AXStandardWindow")) &&
+        verified_minimized(el, minimized) && !ax_bool(el, c"AXFullScreen") &&
+        (!minimized || settable(el, c"AXMinimized")) &&
+        settable(el, c"AXPosition") && settable(el, c"AXSize")
+}
+
+// Only called while applying a plan. Allow the Dock animation to finish
+// before changing the window's frame, or verifying the result.
+fn set_minimized(el: MacRef, value: bool) -> bool needs { Mac, std.sys.Clock } {
+    if !settable(el, c"AXMinimized") ||
+       Mac.set(el, native_text(c"AXMinimized"), Mac.boolean(Mac.numbers(), value)) != 0 { return false }
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 1500 {
+        std.time.sleep(std.time.millis(60))
+        if verified_minimized(el, value) { return true }
+    }
+    false
+}
+
+fn read_pair(el: MacRef, key: std.ffi.CStr, kind: u32) -> Option<Pair> needs { Mac } {
+    let .Some(obj) = copy_attr(el, key) else { return .None }
+    defer Mac.release(obj)
+    let pair = Pair { a: 0.0, b: 0.0 }
+    if Mac.type_id(obj) != Mac.ax_type() || !Mac.unpack(obj, kind, mut pair) { return .None }
+    .Some(pair)
+}
+
+pub fn frame_of(el: MacRef) -> Option<Frame> needs { Mac } {
+    let .Some(pos) = read_pair(el, c"AXPosition", 1) else { return .None }
+    let .Some(size) = read_pair(el, c"AXSize", 2) else { return .None }
+    let f = Frame { x: pos.a, y: pos.b, w: size.a, h: size.b }
+    if valid(f) { .Some(f) } else { .None }
+}
+
+@derive(Copy)
+pub struct Candidate { element: MacRef, rect: Frame, minimized: bool }
+
+// The caller owns the copied array. Failed queries must remain distinct
+// from a successful query that reports no windows.
+priv fn copy_ax_windows(pid: i32) -> Option<MacRef> needs { Mac } {
+    let app = Mac.app(pid)?
+    defer Mac.release(app)
+    let _ = Mac.timeout(app, 0.4)
+    let list = copy_attr(app, c"AXWindows")?
+    if Mac.type_id(list) != Mac.array_type() {
+        Mac.release(list)
+        return .None
+    }
+    .Some(list)
+}
+
+// Count all AX windows, including minimized and otherwise ineligible ones.
+pub fn ax_window_count(pid: i32) -> Option<u64> needs { Mac } {
+    let list = copy_ax_windows(pid)?
+    defer Mac.release(list)
+    let count = Mac.length(list)
+    if count < 0 { return .None }
+    .Some(count.to_u64())
+}
+
+// The caller owns a retain on each returned element until the command ends.
+pub fn ax_windows(pid: i32) -> Vec<Candidate> needs { Mac } {
+    let .Some(list) = copy_ax_windows(pid) else { return [] }
+    defer Mac.release(list)
+    let count = Mac.length(list)
+    if count < 0 || count > 256 { return [] }
+    let windows: Vec<Candidate> = []
+    for i in 0..count.to_u64() {
+        let .Some(el) = Mac.item(list, i.to_i64()) else { continue }
+        if Mac.type_id(el) != Mac.element_type() { continue }
+        let _ = Mac.timeout(el, 0.4)
+        let .Some(rect) = frame_of(el) else { continue }
+        windows.push(Candidate { element: Mac.retain(el), rect, minimized: ax_bool(el, c"AXMinimized") })
+    }
+    windows
+}
+
+pub fn move_window(el: MacRef, target: Frame) -> bool needs { Mac } {
+    if !valid(target) || !eligible(el) { return false }
+    let .Some(point) = Mac.make(1, Pair { a: target.x, b: target.y }) else { return false }
+    defer Mac.release(point)
+    let .Some(size) = Mac.make(2, Pair { a: target.w, b: target.h }) else { return false }
+    defer Mac.release(size)
+    let resize = native_text(c"AXSize")
+    // Apps can clamp a resize to the old display, so repeat it after moving.
+    let _ = Mac.set(el, resize, size)
+    let _ = Mac.set(el, native_text(c"AXPosition"), point)
+    let _ = Mac.set(el, resize, size)
+    true
+}
+
+test "AppKit strings and AX geometry round-trip without observing the desktop" {
+    provide { Mac } {
+        let pool = Mac.new_pool(Mac.pool_class())
+        defer Mac.drain(pool)
+        assert read_text(native_text(c"com.example.Editor")) == "com.example.Editor"
+        let .Some(obj) = Mac.make(1, Pair { a: -1400.0, b: 25.0 }) else { assert false; return }
+        defer Mac.release(obj)
+        let p = Pair { a: 0.0, b: 0.0 }
+        assert Mac.unpack(obj, 1, mut p)
+        assert p.a == -1400.0 && p.b == 25.0
+    }
+}

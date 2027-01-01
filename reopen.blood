@@ -1,0 +1,127 @@
+namespace rerack
+
+// A missing slot alone isn't evidence that the app needs a new window. It
+// may have a minimized window, an unreadable AX tree, or another Space.
+priv fn windowless(pid: i32, count: Option<u64>, rows: Option<Vec<Visible>>) -> bool {
+    if (count ?? 1) != 0 { return false }
+    let .Some(windows) = rows else { return false }
+    for w in windows {
+        if w.pid == pid { return false }
+    }
+    true
+}
+
+// Chrome retains offscreen helper windows and can have windows in other
+// Spaces. Request a fresh one only if the active desktop has none.
+priv fn chrome_missing_here(app: App, visible: Option<Vec<Visible>>) -> bool {
+    if app.hidden { return false }
+    let .Some(rows) = visible else { return false }
+    for row in rows {
+        if row.pid == app.pid { return false }
+    }
+    true
+}
+
+priv fn missing_apps(saved: Layout, live: Layout, simulated: bool) -> Vec<str>
+    needs { Mac, Screens, Trust, std.Unsafe } {
+    let present = apps_in(live)
+    let missing: Vec<str> = []
+    let requested = apps_in(saved)
+    for id in requested {
+        if !present.contains(id) && valid_bundle(id) { missing.push(id.clone()) }
+    }
+    if missing.is_empty() { return [] }
+    let apps = available_apps(simulated)
+    let reopen: Vec<str> = []
+    for id in missing {
+        if simulated {
+            if has_app(apps, id) { reopen.push(id.clone()) }
+            continue
+        }
+        if !can_control(id, false) { continue }
+        // Closing the last window on macOS often leaves the process alive.
+        let safe = for app in apps {
+            if app.bundle != id { continue }
+            if id == CHROME_ID {
+                if !chrome_missing_here(app, onscreen_rows()) { break false }
+            } else if app.hidden || !windowless(app.pid, ax_window_count(app.pid), all_windows()) {
+                break false
+            }
+        } else { true }
+        if safe { reopen.push(id.clone()) }
+    }
+    reopen
+}
+
+priv fn reopen_apps(store: Store, saved: Layout, move current: Snapshot, reopen: Vec<str>) -> Snapshot
+    needs { Mac, Screens, Trust, std.Unsafe, std.sys.Stdio, std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError } {
+    if store.simulated {
+        let next = current.layout.clone()
+        let fixture = sample_live()
+        for w in fixture.windows {
+            if reopen.contains(w.bundle) { next.windows.push(w.clone()) }
+        }
+        save_layout(store.simulation, "active", next)?
+        return Snapshot { layout: next, refs: [] }
+    }
+    let waiting: Vec<str> = []
+    let previous_chrome: Vec<WindowKey> = []
+    let apps = running_apps()
+    for id in reopen {
+        let running = has_app(apps, id)
+        if id == CHROME_ID && running {
+            let .Some(all) = all_windows() else { continue }
+            let visible = onscreen_rows()
+            let safe = for app in apps {
+                if app.bundle != CHROME_ID { continue }
+                if !chrome_missing_here(app, visible) { break false }
+                for row in all {
+                    if row.pid == app.pid {
+                        previous_chrome.push(WindowKey { pid: row.pid, number: row.number })
+                    }
+                }
+            } else { true }
+            if !safe { previous_chrome = []; continue }
+        }
+        if open_app(id, running) { waiting.push(id.clone()) }
+        else { std.sys.Stdio.eprintln("Could not open $id.") }
+    }
+    if waiting.is_empty() { return current }
+    release_snapshot(current)
+
+    // NSWorkspace delivers running-app changes through the main run loop.
+    // Wait only for apps we asked to open. Keep the final scan fresh.
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 8000 {
+        Mac.run_until(Mac.main_loop(Mac.loop_class()), Mac.future(Mac.date_class(), 0.25))
+        let check = observe(current.layout.displays, waiting, previous_chrome)
+        let ready = apps_in(check.layout)
+        release_snapshot(check)
+        if ready.len() == waiting.len() { break }
+    }
+    observe(current.layout.displays, apps_in(saved), previous_chrome, saved.workspace)
+}
+
+test "Chrome on another Space should not prevent a new local window" {
+    let chrome = App { bundle: CHROME_ID, pid: 17, hidden: false }
+    let rect = sample_live().windows[0].rect
+    let other = Visible { pid: 10, number: 2, rect }
+    let browser = Visible { pid: 17, number: 3, rect }
+    assert chrome_missing_here(chrome, .Some([other]))
+    assert !chrome_missing_here(chrome, .Some([other, browser]))
+    assert !chrome_missing_here(chrome, .None)
+    chrome.hidden = true
+    assert !chrome_missing_here(chrome, .Some([]))
+}
+
+test "only a confirmed windowless app is eligible to reopen" {
+    let rect = sample_live().windows[0].rect
+    let row = Visible { pid: 17, number: 1, rect }
+    assert windowless(17, .Some(0), .Some([]))
+    assert windowless(21, .Some(0), .Some([row]))
+    assert !windowless(17, .Some(0), .Some([row]))
+    assert !windowless(17, .Some(1), .Some([]))
+    assert !windowless(17, .None, .Some([]))
+    assert !windowless(17, .Some(0), .None)
+}

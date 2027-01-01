@@ -1,0 +1,64 @@
+namespace rerack
+
+// Expose destination geometry only. Retained handles, process IDs and
+// temporary window numbers stay in the local restore and undo code.
+@derive(std.Json)
+priv struct Preview {
+    name: str
+    moves: Vec<Slot>
+    unchanged: u64
+    skipped: Vec<str>
+    reopen: Vec<str>
+    displays: Vec<Display>
+    tab_count: u64 = 0
+    revision: str = ""
+}
+
+fn describe_tabs(count: u64, enabled: bool) -> str {
+    if enabled { "  Check $count saved Chrome tabs and open missing URLs. Chrome may use another profile." }
+    else { "  $count saved Chrome tabs. Use --tabs to reopen them. Chrome may use another profile." }
+}
+
+priv fn skipped_bundles(saved: Layout, actions: Vec<Placement>, pending: Vec<str> = []) -> Vec<str> {
+    let missing: Vec<str> = []
+    if saved.windows.len() == actions.len() { return missing }
+    for i in 0..saved.windows.len() {
+        let found = for a in actions {
+            if a.slot == i { break true }
+        } else { false }
+        // Preserve duplicates so the caller can account for each missed window.
+        if !found && !pending.contains(saved.windows[i].bundle) { missing.push(saved.windows[i].bundle.clone()) }
+    }
+    missing
+}
+
+priv fn preview_report(name: str, live: Layout, moves: Vec<Placement>, unchanged: u64, skipped: Vec<str>, reopen: Vec<str> = []) -> Preview {
+    let targets: Vec<Slot> = []
+    for a in moves { targets.push(target_slot(live, a)) }
+    Preview {
+        name: name.clone()
+        moves: targets
+        unchanged
+        skipped: skipped.clone()
+        reopen: reopen.clone()
+        displays: live.displays.clone()
+    }
+}
+
+test "JSON preview distinguishes changes, unchanged windows and each missed slot" {
+    let saved = sample_layout("review")
+    saved.windows.push(saved.windows[2].clone())
+    let live = sample_live()
+    live.windows[3].bundle = "demo.Other"
+    live.windows[4] = saved.windows[1].clone()
+    let .Some(actions) = plan(saved, live) else { assert false; return }
+    let moves = changes(live, actions)
+    let report = preview_report("review", live, moves, actions.len() - moves.len(), skipped_bundles(saved, actions))
+    let json = std.json.encode(report)
+    let parsed = std.json.decode<Preview>(json)?
+    assert parsed.name == "review" && parsed.unchanged == 1
+    assert parsed.moves.len() == 1 && parsed.moves[0].bundle == "demo.Slack"
+    assert parsed.moves[0].display == "laptop" && near(parsed.moves[0].rect, parsed.displays[0].area)
+    assert parsed.skipped.len() == 2 && parsed.skipped[0] == "demo.Chrome" && parsed.skipped[1] == "demo.Chrome"
+    assert !json.contains("demo.Other")
+}

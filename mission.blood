@@ -1,0 +1,159 @@
+namespace rerack
+
+// macOS 27 moved the Mission Control accessibility tree out of the Dock.
+fn mission_host() -> str needs { Trust } {
+    let version = OperatingSystemVersion { major: 27, minor: 0, patch: 0 }
+    if Trust.at_least(Trust.process_info(Trust.process_class()), move version) {
+        "com.apple.WindowManager"
+    } else { "com.apple.dock" }
+}
+
+priv fn mission_owner(host: str) -> Option<MacRef> needs { Mac } {
+    let apps = Mac.running(Mac.shared(Mac.workspace_class()))
+    let pid: i32 = 0
+    for i in 0..Mac.count(apps) {
+        let app = Mac.at(apps, i)
+        let .Some(id) = Mac.bundle(app) else { continue }
+        if Mac.terminated(app) || read_text(id) != host { continue }
+        if pid != 0 { return .None }
+        pid = Mac.pid(app)
+    }
+    if pid <= 0 { return .None }
+    Mac.app(pid)
+}
+
+// Shared Spaces have one bar on the primary display. Otherwise translate
+// the persistent display UUID to the current session's numeric display ID.
+priv fn mission_screen(display: str) -> Option<u32> needs { Mac, Trust } {
+    if display.is_empty() || display == "Main" { return .Some(Mac.main_display()) }
+    let screens = Mac.screens(Mac.screen_class())
+    let found: Option<u32> = .None
+    for i in 0..Mac.count(screens) {
+        let info = Mac.device_description(Mac.at(screens, i))
+        let number = Trust.get(info, native_text(c"NSScreenNumber"))?
+        let id = Mac.unsigned(number)
+        let uuid = Mac.display_uuid(id)?
+        defer Mac.release(uuid)
+        let name = Mac.uuid_string(0, uuid)?
+        defer Mac.release(name)
+        if read_text(name) != display { continue }
+        if found.is_some() { return .None }
+        found = .Some(id)
+    }
+    found
+}
+
+priv fn mission_matches(el: MacRef, screen: u32) -> bool needs { Mac } {
+    if copy_attr(el, c"AXDisplayID") is .Some(id) {
+        defer Mac.release(id)
+        return Mac.type_id(id) == Mac.number_type() && Mac.unsigned(id) == screen
+    }
+    // The display group covers the entire screen, including the menu bar.
+    let .Some(area) = frame_of(el) else { return false }
+    near(area, Mac.display_bounds(screen))
+}
+
+priv fn mission_children(el: MacRef) -> Option<MacRef> needs { Mac } {
+    let rows = copy_attr(el, c"AXChildren")?
+    if Mac.type_id(rows) != Mac.array_type() || Mac.length(rows) > 256 {
+        Mac.release(rows)
+        return .None
+    }
+    .Some(rows)
+}
+
+// Resolve by AX identifier only. Never read a window title, match a
+// localized desktop name, or click a screen coordinate.
+priv fn mission_group(el: MacRef, identifier: std.ffi.CStr, screen: u32 = 0) -> Option<MacRef> needs { Mac } {
+    let rows = mission_children(el)?
+    defer Mac.release(rows)
+    let found: Option<MacRef> = .None
+    let wanted = native_text(identifier)
+    for i in 0..Mac.length(rows).to_u64() {
+        let child = Mac.item(rows, i.to_i64())?
+        if Mac.type_id(child) != Mac.element_type() { return .None }
+        let _ = Mac.timeout(child, 0.15)
+        let .Some(id) = copy_attr(child, c"AXIdentifier") else { continue }
+        defer Mac.release(id)
+        if !Mac.equal(id, wanted) || (screen != 0 && !mission_matches(child, screen)) { continue }
+        if found.is_some() { return .None }
+        found = .Some(child)
+    }
+    .Some(Mac.retain(found?))
+}
+
+priv fn mission_display(owner: MacRef, dock: bool, screen: u32) -> Option<MacRef> needs { Mac } {
+    if !dock { return mission_group(owner, c"mc.display", screen) }
+    let root = mission_group(owner, c"mc")?
+    defer Mac.release(root)
+    mission_group(root, c"mc.display", screen)
+}
+
+// A partially populated or rearranged list can put a different desktop
+// at the saved index. The count includes all full-screen thumbnails.
+priv fn mission_ready(index: u64, total: u64, actual: u64) -> bool {
+    index < total && total <= 256 && total == actual
+}
+
+priv fn mission_button(display: MacRef, index: u64, total: u64) -> Option<MacRef> needs { Mac } {
+    let bar = mission_group(display, c"mc.spaces")?
+    defer Mac.release(bar)
+    let list = mission_group(bar, c"mc.spaces.list")?
+    defer Mac.release(list)
+    let rows = mission_children(list)?
+    defer Mac.release(rows)
+    if !mission_ready(index, total, Mac.length(rows).to_u64()) { return .None }
+    let button = Mac.item(rows, index.to_i64())?
+    if Mac.type_id(button) != Mac.element_type() { return .None }
+    let _ = Mac.timeout(button, 0.4)
+    let role = copy_attr(button, c"AXRole")?
+    defer Mac.release(role)
+    if !Mac.equal(role, native_text(c"AXButton")) { return .None }
+    .Some(Mac.retain(button))
+}
+
+// The thumbnail can disappear while AXPress is returning. After one
+// attempt the caller checks the actual Space, never the transient AX reply.
+fn select_desktop(index: u64, total: u64, display: str) -> bool needs { Mac, Trust, std.Unsafe, std.sys.Clock } {
+    if index >= total || total > 256 { return false }
+    let host = mission_host()
+    if !can_control(host, false) { return false }
+    let .Some(screen) = mission_screen(display) else { return false }
+    if screen == 0 { return false }
+    let .Some(owner) = mission_owner(host) else { return false }
+    defer Mac.release(owner)
+    let _ = Mac.timeout(owner, 0.2)
+    let dock = host == "com.apple.dock"
+    // Do not toggle Mission Control off if it was already open.
+    if mission_display(owner, dock, screen) is .Some(existing) {
+        Mac.release(existing)
+        return false
+    }
+    if !toggle_mission_control() { return false }
+    // The thumbnails appear before Mission Control finishes entering.
+    // A press during that animation can briefly select the right Space
+    // and then leave a different one active.
+    Mac.run_until(Mac.main_loop(Mac.loop_class()), Mac.future(Mac.date_class(), 0.4))
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 2000 {
+        Mac.run_until(Mac.main_loop(Mac.loop_class()), Mac.future(Mac.date_class(), 0.05))
+        let .Some(group) = mission_display(owner, dock, screen) else { continue }
+        defer Mac.release(group)
+        let .Some(button) = mission_button(group, index, total) else { continue }
+        defer Mac.release(button)
+        let _ = Mac.perform(button, native_text(c"AXPress"))
+        return true
+    }
+    if mission_display(owner, dock, screen) is .Some(remaining) {
+        Mac.release(remaining)
+        let _ = toggle_mission_control()
+    }
+    false
+}
+
+test "Mission Control rejects incomplete, changed, and out-of-range thumbnail lists" {
+    assert mission_ready(0, 3, 3) && mission_ready(2, 3, 3)
+    assert !mission_ready(0, 3, 2) && !mission_ready(0, 3, 4)
+    assert !mission_ready(3, 3, 3) && !mission_ready(0, 0, 0)
+    assert !mission_ready(0, 257, 257)
+}

@@ -1,0 +1,165 @@
+namespace rerack
+
+@derive(Copy)
+pub struct Placement {
+    window: u64
+    slot: u64
+    rect: Frame
+    minimized: bool = false
+}
+
+pub fn near(a: Frame, b: Frame) -> bool {
+    (a.x - b.x).abs() <= 2.0 && (a.y - b.y).abs() <= 2.0 &&
+    (a.w - b.w).abs() <= 2.0 && (a.h - b.h).abs() <= 2.0
+}
+
+pub fn screen_by_id(screens: Vec<Display>, id: str) -> Option<Frame> {
+    for s in screens {
+        if s.id == id { return .Some(s.area) }
+    }
+    .None
+}
+
+pub fn containing_screen(screens: Vec<Display>, rect: Frame) -> Option<str> {
+    let area: f64 = 0.0
+    let index: u64 = 0
+    for i in 0..screens.len() {
+        let score = intersection(screens[i].area, rect)
+        if score > area {
+            area = score
+            index = i
+        }
+    }
+    if area == 0.0 { return .None }
+    .Some(screens[index].id.clone())
+}
+
+pub fn used_displays(snapshot: Layout) -> Vec<Display> {
+    let used: Vec<Display> = []
+    for display in snapshot.displays {
+        for slot in snapshot.windows {
+            if display.id == slot.display {
+                used.push(display.clone())
+                break
+            }
+        }
+    }
+    used
+}
+
+pub fn apps_in(layout: Layout) -> Vec<str> {
+    let bundles: Vec<str> = []
+    for slot in layout.windows {
+        if !bundles.contains(slot.bundle) { bundles.push(slot.bundle.clone()) }
+    }
+    bundles
+}
+
+pub fn connected(layout: Layout, screens: Vec<Display>) -> bool {
+    for slot in layout.windows {
+        if screen_by_id(screens, slot.display).is_none() { return false }
+    }
+    true
+}
+
+// Refuse the whole plan if any required screen is missing. Only windows
+// within one application compete for slots, regardless of enumeration order.
+pub fn plan(saved: Layout, live: Layout) -> Option<Vec<Placement>> {
+    let result: Vec<Placement> = []
+    for first in 0..saved.windows.len() {
+        let bundle = saved.windows[first].bundle.clone()
+        let space = saved.windows[first].space.clone()
+        let seen = for i in 0..first {
+            if saved.windows[i].bundle == bundle && saved.windows[i].space == space { break true }
+        } else { false }
+        if seen { continue }
+        let goals: Vec<Frame> = []
+        let slots: Vec<u64> = []
+        for i in 0..saved.windows.len() {
+            let item = saved.windows[i]
+            if item.bundle != bundle || item.space != space { continue }
+            let old = screen_by_id(saved.displays, item.display)?
+            let current = screen_by_id(live.displays, item.display)?
+            goals.push(place(item.rect, old, current))
+            slots.push(i)
+        }
+        let frames: Vec<Frame> = []
+        let indices: Vec<u64> = []
+        for i in 0..live.windows.len() {
+            if live.windows[i].bundle == bundle && live.windows[i].space == space && (saved.workspace || !live.windows[i].minimized) {
+                frames.push(live.windows[i].rect)
+                indices.push(i)
+            }
+        }
+        let picks: Vec<i32> = Vec.filled(goals.len(), -1)
+        if match_frames(goals, frames, mut picks) != 1 { return .None }
+        for i in 0..picks.len() {
+            if picks[i] >= 0 {
+                let idx = indices[picks[i].to_u64()]
+                result.push(Placement { window: idx, slot: slots[i], rect: goals[i] })
+            }
+        }
+    }
+    .Some(result)
+}
+
+// An undo is deliberately stricter than a restore. Only select a window if
+// it is still where we put it, is unique, and the displays have not moved.
+pub fn undo_plan(journal: Journal, live: Layout, keys: Vec<WindowKey> = []) -> Option<Vec<Placement>> {
+    let actions: Vec<Placement> = []
+    let identified = !journal.keys.is_empty() || !keys.is_empty()
+    if identified && (journal.keys.len() != journal.after.windows.len() || keys.len() != live.windows.len()) {
+        return .None
+    }
+    for screen in journal.before.displays {
+        let current = screen_by_id(live.displays, screen.id)?
+        if !near(current, screen.area) { return .None }
+    }
+    let used: Vec<u64> = []
+    for i in 0..journal.after.windows.len() {
+        let expected = journal.after.windows[i]
+        let candidates: Vec<u64> = []
+        for j in 0..live.windows.len() {
+            if identified && (keys[j].number == 0 || keys[j] != journal.keys[i]) { continue }
+            let w = live.windows[j]
+            if w.bundle == expected.bundle && w.space == expected.space && w.display == expected.display && w.minimized == expected.minimized &&
+               near(w.rect, expected.rect) && !used.contains(j) {
+                candidates.push(j)
+            }
+        }
+        if candidates.len() != 1 { continue }
+        let idx = candidates[0]
+        used.push(idx)
+        let target = journal.before.windows[i]
+        actions.push(Placement { window: idx, slot: i, rect: target.rect, minimized: target.minimized })
+    }
+    .Some(actions)
+}
+
+// On the active desktop, there must be enough on-screen rectangles to
+// account for every AX candidate at this PID and position. Never guess which
+// of two identical overlapping windows is on a different Space.
+pub fn on_current_desktop(pid: i32, rect: Frame, frames: Vec<Frame>, visible: Vec<Visible>) -> bool {
+    let count: u64 = 0
+    for row in visible {
+        if row.pid == pid && near(rect, row.rect) { count += 1 }
+    }
+    if count == 0 { return false }
+    for f in frames {
+        if near(f, rect) {
+            if count == 0 { return false }
+            count -= 1
+        }
+    }
+    true
+}
+
+test "active Space rejects ambiguous windows and ignores another app's rectangle" {
+    let r = Frame { x: 0.0, y: 30.0, w: 600.0, h: 400.0 }
+    let a = Visible { pid: 14, rect: r }
+    let b = Visible { pid: 99, rect: r }
+    assert on_current_desktop(14, r, [r], [a, b])
+    assert !on_current_desktop(14, r, [r, r], [a, b])
+    assert on_current_desktop(14, r, [r, r], [a, a])
+    assert !on_current_desktop(14, r, [r], [b])
+}

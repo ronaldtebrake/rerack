@@ -1,0 +1,65 @@
+namespace rerack
+
+fn run(opts: Options) -> u8
+    needs { Mac, Browser, Spaces, Screens, Trust, std.Unsafe, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock }
+    fails { Problem, std.sys.IoError } {
+    match opts.action {
+        "help" => { print_line(HELP)?; return 0 },
+        "version" => { print_line("rerack $VERSION")?; return 0 },
+        "demo" => { demo()?; return 0 },
+        _ => ()
+    }
+    let store = data_store()?
+    if opts.action == "apps" || opts.action == "allow" {
+        permissions(opts, store.simulated)?
+        return 0
+    }
+    if store.simulated && std.sys.Fs.exists(store.base)? { check_directory(store.base)? }
+    if std.sys.Fs.exists(store.root)? { check_directory(store.root)? }
+    if opts.action == "list" || opts.action == "show" {
+        inspect(store, opts)?
+        return 0
+    }
+    if opts.preview { return restore(store, opts)? }
+    // A Raycast hotkey can overlap a command in the terminal.
+    // A demo can run before the first live save. Keep their shared parent private.
+    if store.simulated { create_directory(store.base)? }
+    create_directory(store.root)?
+    let .Some(lock) = std.sys.Fs.try_lock_path(std.path.join(store.root, "actions"))? else {
+        fail Problem { text: "Another Rerack command is still running. Try again shortly." }
+    }
+    defer std.sys.Fs.Lock.release(move lock)
+    if opts.action == "save" || opts.action == "delete" {
+        change_layout(store, opts)?
+        return 0
+    }
+    restore(store, opts)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Mac, Browser, Spaces, Screens, Trust, std.Unsafe } {
+        let pool = Mac.new_pool(Mac.pool_class())
+        defer Mac.drain(pool)
+        try {
+            let opts = parse_args(std.os.args())?
+            run(opts)?
+        } catch {
+            Problem { text } => {
+                std.sys.Stdio.eprintln("rerack: $text")
+                2
+            },
+            std.sys.IoError { kind, path } => {
+                let reason = match kind {
+                    .NotFound => "File or directory not found",
+                    .Invalid => "Invalid or unsupported layout, history or path",
+                    .Denied | .NotPermitted => "Access denied. Rerack data must be private and owned by you",
+                    .NotDir => "Expected a directory",
+                    .IsDir => "Expected a file",
+                    _ => "I/O error"
+                }
+                std.sys.Stdio.eprintln("rerack: $reason ($path)")
+                1
+            }
+        }
+    }
+}

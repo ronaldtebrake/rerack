@@ -1,0 +1,67 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "rerack",
+  "title": "Rerack",
+  "description": "Save and restore window layouts across Mac desktops.",
+  "icon": "rerack.png",
+  "author": "ronaldtebrake",
+  "categories": [
+    "Productivity",
+    "Window Management"
+  ],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "layouts",
+      "title": "Window Layouts",
+      "subtitle": "Rerack",
+      "description": "Preview a layout or restore it and reopen missing apps.",
+      "keywords": [
+        "restore",
+        "desktop",
+        "workspace",
+        "windows"
+      ],
+      "mode": "view"
+    },
+    {
+      "name": "save-layout",
+      "title": "Save Window Layout",
+      "subtitle": "Rerack",
+      "description": "Save windows across desktops and optionally remember Chrome tabs.",
+      "mode": "view"
+    },
+    {
+      "name": "window-access",
+      "title": "Window Access",
+      "subtitle": "Rerack",
+      "description": "Check window control permissions for running apps.",
+      "mode": "view"
+    },
+    {
+      "name": "undo-restore",
+      "title": "Undo Window Restore",
+      "subtitle": "Rerack",
+      "description": "Undo Rerack's last restore for windows that still match.",
+      "mode": "no-view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "2.18.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "typescript": "~5.9.3"
+  },
+  "scripts": {
+    "native": "cd .. && blood build --release -o raycast/assets/rerack",
+    "prebuild": "npm run native",
+    "build": "ray build -e dist -o dist",
+    "predev": "npm run native",
+    "dev": "ray develop",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "node --experimental-strip-types --test tests/bridge.test.mjs"
+  }
+}

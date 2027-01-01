@@ -1,0 +1,446 @@
+namespace rerack
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct LayoutFile {
+    version: u64
+    layout: Layout
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Journal {
+    before: Layout
+    after: Layout
+    keys: Vec<WindowKey> = []
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct JournalFile {
+    version: u64
+    journal: Journal
+}
+
+pub fn valid_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 || !std.text.is_ascii_alnum(name.byte(0)) || name.ends_with(" ") {
+        return false
+    }
+    for i in 1..name.len() {
+        let c = name.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' && c != ' ' { return false }
+    }
+    true
+}
+
+priv fn valid_identifier(id: str) -> bool {
+    if id.is_empty() || id.len() > 255 || id.starts_with(".") || id.ends_with(".") || id.contains("..") {
+        return false
+    }
+    let has_letter_or_digit = false
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if std.text.is_ascii_alnum(c) {
+            has_letter_or_digit = true
+        } else if c != '-' && c != '_' && c != '.' {
+            return false
+        }
+    }
+    has_letter_or_digit
+}
+
+priv fn layout_app(id: str) -> bool {
+    valid_bundle(id) && id != "com.raycast.macos" && id != "com.apple.dock" &&
+        id != "com.apple.WindowManager" && id != "com.apple.exposelauncher"
+}
+
+priv fn valid_layout(layout: Layout) -> bool {
+    if layout.displays.len() > 16 || layout.apps.len() > 128 ||
+        (layout.windows.is_empty() && layout.apps.is_empty()) || layout.windows.len() > 64 {
+        return false
+    }
+    let ids: std.Set<str> = std.Set.new()
+    for display in layout.displays {
+        if !valid_identifier(display.id) || !valid(display.area) || !ids.insert(display.id.clone()) {
+            return false
+        }
+    }
+    let apps: Vec<str> = []
+    for app in layout.apps {
+        if !layout_app(app) || apps.contains(app) { return false }
+        apps.push(app.clone())
+    }
+    if saved_tab_count(layout) > MAX_TABS { return false }
+    for slot in layout.windows {
+        if !layout_app(slot.bundle) || !ids.contains(slot.display) || !valid(slot.rect) {
+            return false
+        }
+        if apps.contains(slot.bundle) || (!slot.space.is_empty() && !valid_identifier(slot.space)) { return false }
+        if !slot.tabs.is_empty() && (!layout.tabs || slot.bundle != CHROME_ID) { return false }
+        let bytes: u64 = 0
+        for url in slot.tabs {
+            if !valid_tab(url) { return false }
+            bytes += url.len() + 1
+        }
+        if bytes > 524288 { return false }
+    }
+    true
+}
+
+test "only opted-in Chrome windows may store tab URLs" {
+    let layout = stored_example()
+    layout.windows[0].tabs = ["https://example.org/private?q=abc#def"]
+    assert !valid_layout(layout)
+    layout.tabs = true
+    assert !valid_layout(layout)
+    layout.windows[0].bundle = CHROME_ID
+    assert valid_layout(layout)
+    for s in ["https://admin:x@example.org/", "file:///Users", "--new-window"] {
+        layout.windows[0].tabs = [s.clone()]
+        assert !valid_layout(layout)
+    }
+}
+
+priv fn valid_journal(journal: Journal) -> bool {
+    let count = journal.before.windows.len()
+    // Undo can only reposition identified windows. It cannot reopen apps or URLs.
+    if count == 0 || journal.before.workspace != journal.after.workspace ||
+       journal.before.tabs || journal.after.tabs ||
+       !journal.before.apps.is_empty() || !journal.after.apps.is_empty() { return false }
+    if journal.before.workspace && journal.keys.len() != count { return false }
+    if !journal.keys.is_empty() && journal.keys.len() != count { return false }
+    if count != journal.after.windows.len() || !valid_layout(journal.before) || !valid_layout(journal.after) {
+        return false
+    }
+    for i in 0..count {
+        let before = journal.before.windows[i]
+        let after = journal.after.windows[i]
+        if before.bundle != after.bundle || before.space != after.space { return false }
+        if journal.before.workspace &&
+           (before.space.is_empty() || journal.keys[i].pid <= 0 || journal.keys[i].number == 0) { return false }
+    }
+    true
+}
+
+priv fn layout_path(root: str, name: str) -> str fails { std.sys.IoError } {
+    if root.is_empty() { fail std.sys.io(.Invalid, root) }
+    if !valid_name(name) { fail std.sys.io(.Invalid, name) }
+    std.path.join(root, "$name.json")
+}
+
+// Blood's Stat supplies POSIX permissions but does not expose the owner.
+priv fn owned_by_user(path: str) -> bool needs { Mac } {
+    provide { std.mem.Arena } {
+        let bytes = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return false }
+        let manager = Mac.manager(Mac.manager_class())
+        let .Some(attrs) = Mac.attributes(manager, native_text(bytes), 0) else { return false }
+        let .Some(uid) = Mac.owner(attrs) else { return false }
+        Mac.unsigned(uid) == Mac.uid()
+    }
+}
+
+priv fn check_private(path: str, info: std.sys.Stat) needs { Mac } fails { std.sys.IoError } {
+    // In-memory test files have no POSIX metadata.
+    if info.mode != 0 && ((info.mode & 0o077) != 0 || !owned_by_user(path)) {
+        fail std.sys.io(.Denied, path)
+    }
+}
+
+priv fn check_directory(root: str) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let info = std.sys.Fs.stat(root)?
+    if !(info.kind is .Dir) { fail std.sys.io(.NotDir, root) }
+    check_private(root, info)?
+}
+
+priv fn create_directory(root: str) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let parent = std.path.parent(root) ?? ""
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.create_dir_mode(root, 0o700) catch {
+        std.sys.IoError { kind: .Exists, .. } => return check_directory(root)?,
+        e => fail e,
+    }
+}
+
+// Bound both layout reads and writes, including optional browser data.
+priv const MAX_FILE_SIZE: u64 = 4194304
+
+priv fn write_file<T: std.Json>(root: str, path: str, file: T) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let text = std.json.encode_pretty(file)
+    text.push("\n")
+    if text.len() > MAX_FILE_SIZE { fail std.sys.io(.Invalid, path) }
+    create_directory(root)?
+    if std.sys.Fs.exists(path)? && !(std.sys.Fs.stat(path)?.kind is .File) {
+        fail std.sys.io(.Invalid, path)
+    }
+
+    // Keep both the staging file and its replacement private even if an old file was public.
+    let staged = std.sys.AtomicFile.create(path, 0o600)?
+    if (try staged.write_all(text)) is .Err(e) {
+        std.sys.AtomicFile.abort(move staged)
+        fail e
+    }
+    std.sys.AtomicFile.commit_durable(move staged, .Ordered)?
+}
+
+priv fn read_file<T: std.Json>(root: str, path: str) -> T needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    check_directory(root)?
+    let info = std.sys.Fs.stat(path)?
+    if !(info.kind is .File) || info.nlink > 1 { fail std.sys.io(.Invalid, path) }
+    check_private(path, info)?
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_FILE_SIZE)?
+    if std.sys.Fs.stat(path)? != info { fail std.sys.io(.Invalid, path) }
+    std.json.decode_bytes<T>(bytes) catch {
+        std.json.Bad { .. } => fail std.sys.io(.Invalid, path)
+    }
+}
+
+pub fn save_layout(root: str, name: str, layout: Layout) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let path = layout_path(root, name)?
+    if !valid_layout(layout) { fail std.sys.io(.Invalid, path) }
+    write_file(root, path, LayoutFile { version: 1, layout: layout.clone() })?
+}
+
+pub fn load_layout(root: str, name: str) -> Layout needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let path = layout_path(root, name)?
+    let file: LayoutFile = read_file(root, path)?
+    if file.version != 1 || !valid_layout(file.layout) { fail std.sys.io(.Invalid, path) }
+    file.layout
+}
+
+pub fn save_journal(root: str, journal: Journal) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let path = layout_path(root, "undo")?
+    if !valid_journal(journal) { fail std.sys.io(.Invalid, path) }
+    write_file(root, path, JournalFile { version: 1, journal: journal.clone() })?
+}
+
+pub fn load_journal(root: str) -> Journal needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let path = layout_path(root, "undo")?
+    let file: JournalFile = read_file(root, path)?
+    if file.version != 1 || !valid_journal(file.journal) { fail std.sys.io(.Invalid, path) }
+    file.journal
+}
+
+pub fn remove_journal(root: str) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    remove_layout(root, "undo")?
+}
+
+pub fn list_layouts(root: str) -> Vec<str> needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    check_directory(root) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return [],
+        e => fail e,
+    }
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(root)? {
+        if entry.kind is .File && entry.name.ends_with(".json") {
+            let name = entry.name[0..entry.name.len() - 5].clone()
+            if valid_name(name) { names.push(move name) }
+        }
+    }
+    names.sort()
+    names
+}
+
+pub fn remove_layout(root: str, name: str) needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let path = layout_path(root, name)?
+    check_directory(root)?
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail std.sys.io(.Invalid, path) }
+    std.sys.Fs.remove(path)?
+}
+
+priv fn stored_example() -> Layout {
+    let area = Frame { x: -2024.25, y: 0.0, w: 2011.5, h: 1222.0 }
+    Layout {
+        displays: [Display { id: "A", area }]
+        windows: [Slot { bundle: "com.example.browser", display: "A", rect: area }]
+    }
+}
+
+test "layout names stay inside their directory" {
+    for name in ["default", "A", "Work 2", "Large_layout-v1", "undo"] { assert valid_name(name) }
+    for name in [
+        "", ".", "..", ".hidden", "../escape", "/absolute", "sub/file", "a\\b",
+        " lead", "end ", "name\n", "--options", "café", "app.exe", "a\tb",
+    ] {
+        assert !valid_name(name)
+    }
+    let full = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert valid_name(full)
+    assert !valid_name("${full}a")
+}
+
+test "layout validation checks display identity and record counts" {
+    let layout = stored_example()
+    let display = layout.displays[0].clone()
+    let slot = layout.windows[0].clone()
+    layout.displays.push(display.clone())
+    assert !valid_layout(layout)
+    layout.displays.clear()
+    assert !valid_layout(layout)
+    for i in 0..16 {
+        layout.displays.push(Display { id: "A$i", area: display.area })
+    }
+    layout.windows.clear()
+    assert !valid_layout(layout)
+    for i in 0..64 {
+        layout.windows.push(Slot { bundle: slot.bundle.clone(), display: "A${i % 16}", rect: slot.rect })
+    }
+    assert valid_layout(layout)
+    layout.windows.push(layout.windows[0].clone())
+    assert !valid_layout(layout)
+    let _ = layout.windows.pop()?
+    layout.displays.push(move display)
+    assert !valid_layout(layout)
+}
+
+test "named layouts save, list in order, and delete independently" {
+    provide { Mac, std.sys.MemFs } {
+        let root = "/data/rerack/layouts"
+        assert list_layouts(root)?.is_empty()
+        save_layout(root, "Zulu", stored_example())?
+        save_layout(root, "Home desk", stored_example())?
+        std.sys.write_text("$root/.temp.json", "")?
+        std.sys.write_text("$root/ignored.txt", "")?
+        std.sys.Fs.make_dir_all("$root/dirname.json")?
+        let names = list_layouts(root)?
+        assert names.len() == 2
+        assert names[0] == "Home desk"
+        assert names[1] == "Zulu"
+        let loaded = load_layout(root, "Home desk")?
+        assert std.json.encode(loaded) == std.json.encode(stored_example())
+        remove_layout(root, "Home desk")?
+        assert (try load_layout(root, "Home desk")).is_err()
+        assert list_layouts(root)?.len() == 1
+        assert (try remove_layout(root, "dirname")).is_err()
+        assert std.sys.Fs.exists("$root/dirname.json")?
+    }
+}
+
+test "invalid writes leave the previous layout intact" {
+    provide { Mac, std.sys.MemFs } {
+        let root = "/layouts"
+        save_layout(root, "default", stored_example())?
+        let old = std.sys.Fs.read_text("$root/default.json")?
+        let layout = stored_example()
+        layout.windows[0].display = "missing"
+        assert (try save_layout(root, "default", layout)).is_err()
+        assert (try save_layout(root, "../escape", stored_example())).is_err()
+        assert std.sys.Fs.read_text("$root/default.json")? == old
+    }
+}
+
+test "unsupported versions, malformed JSON and invalid layout data are refused" {
+    provide { Mac, std.sys.MemFs } {
+        let root = "/layouts"
+        save_layout(root, "default", stored_example())?
+        let path = "$root/default.json"
+        let old = std.sys.Fs.read_text(path)?
+        for bad in [
+            "",
+            "{",
+            "$old!",
+            old.replace("\"version\": 1", "\"version\": 3"),
+            old.replace("\"version\": 1", "\"version\": 1, \"version\": 1"),
+            old.replace("\"x\":", "\"z\":1, \"x\":"),
+            old.replace("\"w\": 2011.5", "\"w\": -1"),
+            old.replace("\"w\": 2011.5", "\"w\": 1e9999"),
+            old.replace("\"display\": \"A\"", "\"display\": \"unknown\""),
+            old.replace("com.example.browser", "../escape"),
+        ] {
+            std.sys.write_text(path, bad)?
+            assert (try load_layout(root, "default")).is_err()
+        }
+        let padded = old.clone()
+        padded.push(std.text.repeat(" ", MAX_FILE_SIZE))
+        std.sys.write_text(path, padded)?
+        assert (try load_layout(root, "default")).is_err()
+    }
+}
+
+test "undo history can only describe moves of the same windows" {
+    let before = stored_example()
+    before.workspace = true
+    before.windows[0].space = "one"
+    let job = Journal { before: before.clone(), after: before.clone() }
+    assert !valid_journal(job)
+    job.keys = [WindowKey { pid: 14, number: 44 }]
+    assert valid_journal(job)
+    job.after.apps = ["com.example.AnotherApp"]
+    assert !valid_journal(job)
+    job.after.apps.clear()
+    job.before.tabs = true
+    assert !valid_journal(job)
+    job.before.tabs = false
+    job.after.workspace = false
+    assert !valid_journal(job)
+    job.after.workspace = true
+    job.after.windows[0].space = "two"
+    assert !valid_journal(job)
+    job.after.windows[0].space = "one"
+    job.keys[0].number = 0
+    assert !valid_journal(job)
+    let empty = Layout { displays: [], apps: ["com.example.App"], windows: [], workspace: true }
+    assert valid_layout(empty)
+    assert !valid_journal(Journal { before: empty.clone(), after: empty })
+}
+
+test "saved windows and app-only entries cannot target command hosts" {
+    for id in ["com.raycast.macos", "com.apple.dock", "com.apple.WindowManager", "com.apple.exposelauncher", "-bad"] {
+        let layout = stored_example()
+        layout.apps = [id.clone()]
+        assert !valid_layout(layout)
+        layout.apps.clear()
+        layout.windows[0].bundle = id.clone()
+        assert !valid_layout(layout)
+    }
+}
+
+test "limit web tabs across the entire layout before any restore" {
+    let layout = stored_example()
+    layout.tabs = true
+    layout.windows[0].bundle = CHROME_ID
+    layout.windows.push(layout.windows[0].clone())
+    for i in 0..MAX_TABS { layout.windows[i % 2].tabs.push("https://example.org/") }
+    assert saved_tab_count(layout) == MAX_TABS && valid_layout(layout)
+    layout.windows[1].tabs.push("https://example.org/more")
+    assert !valid_layout(layout)
+}
+
+test "undo journal rejects mismatched window lists" {
+    provide { Mac, std.sys.MemFs } {
+        let root = "/history"
+        let journal = Journal { before: stored_example(), after: stored_example() }
+        journal.after.windows[0].rect.x = 2.0
+        save_journal(root, journal)?
+        journal.after.windows[0].bundle = "org.other"
+        assert (try save_journal(root, journal)).is_err()
+        let loaded = load_journal(root)?
+        assert loaded.before.windows[0].rect.x == -2024.25
+        assert loaded.after.windows[0].rect.x == 2.0
+        assert loaded.after.windows[0].bundle == "com.example.browser"
+        remove_journal(root)?
+        assert (try load_journal(root)).is_err()
+    }
+}
+
+priv layer InterruptedWrite: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[0..bytes.len() / 2])?
+        fail std.sys.io(.Denied, "interrupted")
+    }
+    ..
+}
+
+test "partial staged write preserves prior layout and cleans up" {
+    provide { Mac, std.sys.MemFs } {
+        let root = "/layouts"
+        save_layout(root, "first", stored_example())?
+        let changed = stored_example()
+        changed.windows[0].rect.x = 100.0
+        provide { InterruptedWrite } {
+            assert (try save_layout(root, "first", changed)).is_err()
+        }
+        let loaded = load_layout(root, "first")?
+        assert loaded.windows[0].rect.x == -2024.25
+        assert std.sys.Fs.list(root)?.len() == 1
+    }
+}
