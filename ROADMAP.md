@@ -22,7 +22,7 @@ The saved screens must be connected. Rerack cannot recreate a deleted Space or f
 
 Repeat with sleep and wake, a quit app, an unavailable display, a removed Space and denied permission. Record observed results by macOS version and display configuration. A visible, accurate explanation is the expected result for unsupported placements. Keep test notes local and use synthetic content for the walkthrough.
 
-**Distribution** — Test the [local source install](README.md#install-the-raycast-extension) and build the same extension in a clean checkout of the Store repository. Confirm that `ray build` compiles and bundles the Swift helper and that all four commands work on a Mac without the optional CLI. Follow the [Store submission plan](docs/raycast-store.md) before opening a review PR.
+**Distribution** — Test the [local source install](README.md#install-the-raycast-extension) and build the same extension in a clean checkout of the Store repository. Confirm that `ray build` compiles and bundles the Swift helper. On a Mac without the CLI, verify that every action is available from the single **Rerack** command. Follow the [Store submission plan](docs/raycast-store.md) before opening a review PR.
 
 ## 2 · Make partial restores useful
 

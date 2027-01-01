@@ -1,15 +1,17 @@
 # Rerack
 
-Save your Mac workspace before you unplug a monitor. Reconnect your displays, open **Rerack Window Layouts** and press **Return** to restore your saved arrangement across existing desktops.
+Save your Mac workspace before you unplug a monitor. When you reconnect, open **Rerack** in Raycast, select a layout and press **Return** to restore it across your desktops.
 
 ## Set up
 
 Rerack requires macOS 15 or later. The extension includes its Swift window manager. The standalone command-line tool is optional. To build from source, follow the [local installation instructions](https://github.com/ronaldtebrake/rerack#install-the-raycast-extension).
 
-1. Open **Window Access** in Raycast. Check Mission Control and the apps you want to save. For each missing permission, choose **Request Window Access**, review the macOS prompt and refresh the list with **⌘ R**.
-2. Arrange your windows across desktops. Open **Save Window Layout**, name the snapshot and press **⌘ Return**.
-3. Open **Rerack Window Layouts** and select the snapshot. Press **⌘ ⇧ P** to preview or **Return** to restore. Let Rerack finish switching desktops.
-4. **Undo Window Restore** reverses placement for windows that still match. Reopened apps and windows stay open.
+Open **Rerack** in Raycast. Press **⌘ K** in the layout list to see all actions.
+
+1. Press **⌘ ⇧ A** for **Window Access**. Check Mission Control and the apps you want to save. For each missing permission, choose **Request Window Access**, review the macOS prompt and refresh the list with **⌘ R**.
+2. Arrange your windows and return to the layout list. Press **⌘ N** or, for your first layout, **Return**. Name the layout and press **⌘ Return** to save.
+3. Select a layout and press **⌘ ⇧ P** to preview or **Return** to restore. Let Rerack finish switching desktops.
+4. To undo, open **Rerack** and press **⌘ Z**. This reverses placement for windows that still match. Reopened apps and windows stay open.
 
 ## What to expect
 

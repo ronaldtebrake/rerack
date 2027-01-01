@@ -76,7 +76,7 @@ function AccessAction() {
   return <Action.Push title="Window Access" icon={Icon.Key} shortcut={{ modifiers: ["cmd", "shift"], key: "a" }} target={<Access />} />;
 }
 
-export function Access() {
+function Access() {
   const { data: apps, loading, error, refresh } = useQuery(listApps);
   return (
     <List isLoading={loading} navigationTitle="Window Access" searchBarPlaceholder="Find an app by bundle ID…">
@@ -122,7 +122,7 @@ export function Access() {
   );
 }
 
-export function SaveLayout({ onSaved }: { onSaved?: Refresh }) {
+function SaveLayout({ onSaved }: { onSaved: Refresh }) {
   const { pop } = useNavigation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -132,13 +132,9 @@ export function SaveLayout({ onSaved }: { onSaved?: Refresh }) {
     setBusy(true);
     try {
       const result = await saveLayout(name);
-      if (onSaved) {
-        onSaved();
-        pop();
-        await showToast({ style: Toast.Style.Success, title: result });
-      } else {
-        await showHUD(result);
-      }
+      onSaved();
+      pop();
+      await showToast({ style: Toast.Style.Success, title: result });
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -148,7 +144,7 @@ export function SaveLayout({ onSaved }: { onSaved?: Refresh }) {
 
   return (
     <Form
-      navigationTitle="Save Window Layout"
+      navigationTitle="Save Current Layout"
       isLoading={busy}
       actions={
         <ActionPanel>
@@ -231,7 +227,7 @@ function Preview({ name }: { name: string }) {
   );
 }
 
-function LayoutActions({ layout, refresh }: { layout?: LayoutInfo; refresh: Refresh }) {
+function LayoutActions({ layout, refresh, loadFailed }: { layout?: LayoutInfo; refresh: Refresh; loadFailed?: boolean }) {
   async function replace(name: string) {
     if (!(await confirmAlert({
       title: `Replace “${name}” with your current layout?`,
@@ -259,10 +255,11 @@ function LayoutActions({ layout, refresh }: { layout?: LayoutInfo; refresh: Refr
         </ActionPanel.Section>
       )}
       <ActionPanel.Section>
+        {loadFailed && <RefreshAction refresh={refresh} />}
         <Action.Push title="Save Current Layout" icon={Icon.Plus} shortcut={{ modifiers: ["cmd"], key: "n" }} target={<SaveLayout onSaved={refresh} />} />
-        <Action title="Undo Last Restore" icon={Icon.Undo} shortcut={{ modifiers: ["cmd"], key: "z" }} onAction={() => run("Undoing restore…", undoLayout)} />
         <AccessAction />
-        <RefreshAction refresh={refresh} />
+        <Action title="Undo Last Restore" icon={Icon.Undo} shortcut={{ modifiers: ["cmd"], key: "z" }} onAction={() => run("Undoing restore…", undoLayout)} />
+        {!loadFailed && <RefreshAction refresh={refresh} />}
       </ActionPanel.Section>
       {layout && (
         <ActionPanel.Section>
@@ -282,13 +279,15 @@ function layoutSize({ windows, apps }: LayoutInfo) {
 export default function Layouts() {
   const { data: layouts, loading, error, refresh } = useQuery(listLayouts);
   return (
-    <List isLoading={loading} searchBarPlaceholder="Find a saved layout…">
+    <List isLoading={loading} searchBarPlaceholder="Find a layout or press ⌘ K for actions…">
       {!loading && (
         <List.EmptyView
           icon={error ? Icon.ExclamationMark : Icon.AppWindowGrid2x2}
           title={error ? "Couldn’t Load Layouts" : layouts?.length ? "No Matching Layouts" : "Save Your First Layout"}
-          description={error ?? "Arrange your windows across desktops, then press Return to save a layout."}
-          actions={error ? <ActionPanel><RefreshAction refresh={refresh} /></ActionPanel> : <LayoutActions refresh={refresh} />}
+          description={error ?? (layouts?.length
+            ? "Try a different search or press Return to save a new layout."
+            : "Press Return to save your current windows or ⌘ K to check Window Access.")}
+          actions={<LayoutActions refresh={refresh} loadFailed={!!error} />}
         />
       )}
       {layouts?.map((layout) => layout.unavailable ? (

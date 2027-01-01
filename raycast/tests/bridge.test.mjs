@@ -12,6 +12,13 @@ const execute = promisify(execFile);
 const assets = new URL("../dist/assets/", import.meta.url);
 const binary = fileURLToPath(new URL("compiled_raycast_swift/swift", assets));
 
+test("Raycast exposes one Rerack command that opens the layout list", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../dist/package.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.commands.map(({ name, title, mode }) => ({ name, title, mode })), [
+    { name: "layouts", title: "Rerack", mode: "view" },
+  ]);
+});
+
 test("the extension ships only the icon and the helper compiled by Raycast", async () => {
   assert.deepEqual((await readdir(assets)).sort(), ["compiled_raycast_swift", "rerack.png"]);
   assert.deepEqual(await readdir(new URL("compiled_raycast_swift/", assets)), ["swift"]);

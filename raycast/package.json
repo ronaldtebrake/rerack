@@ -16,10 +16,14 @@
   "commands": [
     {
       "name": "layouts",
-      "title": "Rerack Window Layouts",
-      "description": "Preview a layout or restore it and reopen missing apps.",
+      "title": "Rerack",
+      "description": "Save, preview and restore window layouts across desktops and displays. Check window access or undo the last restore.",
       "keywords": [
+        "layouts",
+        "save",
         "restore",
+        "undo",
+        "window access",
         "desktop",
         "spaces",
         "displays",
@@ -27,27 +31,6 @@
         "windows"
       ],
       "mode": "view"
-    },
-    {
-      "name": "save-layout",
-      "title": "Save Window Layout",
-      "subtitle": "Rerack",
-      "description": "Save open apps and window positions across desktops and displays.",
-      "mode": "view"
-    },
-    {
-      "name": "window-access",
-      "title": "Window Access",
-      "subtitle": "Rerack",
-      "description": "Check window control permissions for running apps.",
-      "mode": "view"
-    },
-    {
-      "name": "undo-restore",
-      "title": "Undo Window Restore",
-      "subtitle": "Rerack",
-      "description": "Undo Rerack's last restore for windows that still match.",
-      "mode": "no-view"
     }
   ],
   "dependencies": {
@@ -59,7 +42,7 @@
     "typescript": "~5.9.3"
   },
   "scripts": {
-    "setup": "npm ci --ignore-scripts --include=dev --engine-strict --no-audit --no-fund && ray build -e dist --exit-on-error && echo 'Installed locally. Search for Rerack in Raycast.'",
+    "setup": "npm ci --ignore-scripts --include=dev --engine-strict --no-audit --no-fund && echo 'After the build succeeds, press Ctrl+C. Rerack will stay installed in Raycast.' && ray develop --exit-on-error",
     "build": "ray build -e dist -o dist --exit-on-error",
     "dev": "ray develop",
     "lint": "ray lint --exit-on-error",

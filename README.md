@@ -4,12 +4,12 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/rerack-still.webp">
-  <img src="docs/rerack.webp" alt="Animated example of an editor and browser returning to the external monitor while chat and Terminal stay on the laptop.">
+  <img src="docs/rerack.webp" alt="After a monitor reconnects, choosing Studio in Rerack returns the editor and browser to the monitor and restores the layout on a second desktop.">
 </picture>
 
 Open source. Compiled on your Mac. No account, telemetry or network requests from Rerack.
 
-[Roadmap](ROADMAP.md) · [Raycast Store progress](docs/raycast-store.md)
+[Product video (24 seconds, MP4)](docs/rerack.mp4?raw=true) · [Roadmap](ROADMAP.md) · [Raycast Store progress](docs/raycast-store.md)
 
 ## Install the Raycast extension
 
@@ -21,9 +21,11 @@ The extension includes Rerack's Swift window manager. To build it locally, use a
 git clone https://github.com/ronaldtebrake/rerack.git && npm --prefix rerack/raycast run setup
 ```
 
-**Already cloned the repo?** From the repository root, run `npm --prefix raycast run setup`. The first build downloads the locked dependencies and can take several minutes. Raycast compiles Swift from source and installs the extension locally. No separate CLI installation is required.
+**Already cloned the repo?** From the repository root, run `npm --prefix raycast run setup`. The first build downloads the locked dependencies and can take several minutes. No separate CLI installation is required.
 
-Search for **Rerack** in Raycast. Open **Window Access** to check the apps you want to save and Mission Control for switching desktops.
+Setup uses [Raycast’s development command](https://developers.raycast.com/information/developer-tools/cli) to compile Swift and import Rerack. When Terminal says `built extension successfully`, press **Control C** to stop watching for changes. Rerack stays installed.
+
+Open **Rerack** in Raycast and press **⌘ ⇧ A** for **Window Access**. Check permissions for Mission Control and the apps you want to save.
 
 **Update** — from the repository root, run `git pull --ff-only && npm --prefix raycast run setup`.
 
@@ -31,14 +33,14 @@ For terminal use alone, [build the CLI](#use-the-cli) with Swift Package Manager
 
 ## Save and restore in Raycast
 
-1. **Save.** Arrange your windows across your desktops. Open **Save Window Layout**, enter a name like `work` and press **⌘ Return**.
-2. **Restore.** From any desktop, open **Rerack Window Layouts**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions.
+1. **Save.** Arrange your windows, open **Rerack** and press **⌘ N**. If the list is empty, **Return** also opens the save form. Enter a name like `work` and press **⌘ Return**.
+2. **Restore.** From any desktop, open **Rerack**, select `work` and press **Return**. Rerack checks each saved desktop, reopens missing apps, brings minimized windows out of the Dock and restores window sizes and positions.
 
 One layout can contain a terminal and editor on Desktop 1, plus Slack and two side-by-side browser windows on Desktop 3. Restore uses Mission Control to visit desktops that need changes and tries to return you to the desktop you started on. Let it finish before switching desktops yourself.
 
 ### Other actions
 
-In **Rerack Window Layouts**, press **⌘ K** to see all actions.
+Press **⌘ K** in the layout list to see all actions.
 
 | Action | What it does |
 | --- | --- |
@@ -49,11 +51,9 @@ In **Rerack Window Layouts**, press **⌘ K** to see all actions.
 | Delete Layout | Remove the selected layout after confirmation. Your open windows stay where they are. |
 | Window Access · ⌘ ⇧ A | Check whether macOS lets Raycast read and move each app's windows. |
 
-You can also run **Undo Window Restore** directly from Raycast search.
-
 ### Why is a window missing?
 
-Open **Rerack → Window Access**. This is a permission check for running apps. Opening it doesn't change permissions, save a layout or move any windows.
+Open **Rerack** and press **⌘ ⇧ A** to check **Window Access** for running apps. Opening it doesn't change permissions, save a layout or move any windows.
 
 - **Allowed** means Raycast has permission to ask the app for window positions and sizes and to move its windows. Check **Mission Control** here as well. Rerack uses it to select other desktops during Restore.
 - **Needs access** means macOS hasn't granted that permission. Select the app, choose **Request Window Access** and review the macOS prompt. After granting access, refresh the list with **⌘ R**.
