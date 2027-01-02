@@ -13,6 +13,10 @@ Open **Rerack** in Raycast. Press **⌘ K** in the layout list to see all action
 3. Select a layout and press **⌘ ⇧ P** to preview or **Return** to restore. Let Rerack finish switching desktops.
 4. To undo, open **Rerack** and press **⌘ Z**. This reverses placement for windows that still match. Reopened apps and windows stay open.
 
+## Window access
+
+Rerack uses macOS Accessibility to read and change window positions, sizes and minimized states. It uses Mission Control to switch desktops during restore. On macOS 27.3 or later, you can grant access per app. Earlier versions grant broader Accessibility access. Rerack only requests access when you choose **Request Window Access**. You can revoke it in **System Settings → Privacy & Security**.
+
 ## What to expect
 
 Rerack visits existing desktops and tries to return you to the one you started on. It cannot create a missing desktop or force a window onto another Space. Moving an existing window back to its saved desktop before retrying can help. Full-screen and shared windows may be skipped. Desktop detection uses undocumented macOS window metadata and can vary by OS release.

@@ -21,10 +21,10 @@ enum Workspace {
             throw RerackError("Cannot save \(missing). Check Window Access and open the app first.")
         }
         guard !saved.bundles.isEmpty else {
-            throw RerackError("No accessible windows. Check Window Access or run 'rerack apps'.")
+            throw RerackError("No accessible windows. Open an app and check Window Access.")
         }
         guard saved.windows.count <= 64 else {
-            throw RerackError("More than 64 windows. Narrow the capture with --app BUNDLE.")
+            throw RerackError("A layout can contain up to 64 windows. Try saving fewer windows.")
         }
         try saved.validate()
         return (saved, unavailable)

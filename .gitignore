@@ -5,6 +5,7 @@
 *.profraw
 /raycast/node_modules/
 /raycast/dist/
+/raycast/.raycast-build-*/
 /raycast/raycast-env.d.ts
 /raycast/swift/.raycast-swift-build/
 /raycast/assets/compiled_raycast_swift/

@@ -67,7 +67,7 @@ public enum Rerack {
             return CommandResult(output: lines.joined(separator: "\n"))
         case .save:
             if !args.overwrite, try store.names().contains(args.name) {
-                throw RerackError("'\(args.name)' already exists. Use --force to replace it.")
+                throw RerackError("'\(args.name)' already exists. Choose a different name or replace the saved layout.")
             }
             let (layout, unavailable) = try Workspace.capture(store: store, only: args.apps)
             try store.save(layout, named: args.name, overwrite: args.overwrite)
@@ -157,13 +157,13 @@ private func permissions(_ args: Arguments, simulated: Bool) throws -> String {
 
     if args.action == .allow {
         guard bundles.contains(args.name) else {
-            throw RerackError("Open the app first and check its bundle ID with 'rerack apps'.")
+            throw RerackError("Open the app first, then refresh the list of running apps.")
         }
         if simulated || canControl(args.name) { return "Window access is available for \(args.name)." }
         let scope: String
         if #available(macOS 27.3, *) { scope = args.name } else { scope = "all apps on this macOS version" }
         _ = canControl(args.name, prompt: true)
-        return "Requesting window control for \(scope). Check Privacy & Security, then run 'rerack apps'."
+        return "Requesting window control for \(scope). Check Privacy & Security, then refresh the app list."
     }
 
     let rows = bundles.map { bundle in

@@ -42,8 +42,7 @@ export function createClient(invoke: (args: string[]) => Promise<string>) {
     saveLayout: (name: string, { overwrite = false }: { overwrite?: boolean } = {}) =>
       run(["save", ...(overwrite ? ["--force"] : []), "--", name]),
     restoreLayout: (name: string) => run(["restore", "--", name]),
-    previewLayout: (name: string) =>
-      json<Preview>(["restore", "--dry-run", "--json", "--", name], true),
+    previewLayout: (name: string) => json<Preview>(["restore", "--dry-run", "--json", "--", name], true),
     undoLayout: () => run(["undo"]),
     deleteLayout: (name: string) => run(["delete", "--", name]),
   };

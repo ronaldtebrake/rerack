@@ -5,7 +5,5 @@ import { createClient } from "./bridge";
 // Keep LLVM from writing default.profraw in the host's working directory.
 process.env.LLVM_PROFILE_FILE ??= "/dev/null";
 
-export const {
-  listLayouts, listApps, allowApp, saveLayout,
-  restoreLayout, previewLayout, undoLayout, deleteLayout,
-} = createClient(runRerack);
+export const { listLayouts, listApps, allowApp, saveLayout, restoreLayout, previewLayout, undoLayout, deleteLayout } =
+  createClient(runRerack);

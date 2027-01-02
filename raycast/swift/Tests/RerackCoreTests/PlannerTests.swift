@@ -2,6 +2,25 @@ import XCTest
 @testable import RerackCore
 
 final class PlannerTests: XCTestCase {
+    func testResizingNearTheScreenEdgeMovesBeforeGrowing() {
+        let scattered = CGRect(x: 666, y: 362, width: 560, height: 506)
+        let saved = CGRect(x: 876, y: 55, width: 606, height: 822)
+        XCTAssertEqual(Windows.adjustments(from: scattered, to: saved),
+                       [.position(saved.origin), .size(saved.size)])
+        XCTAssertEqual(Windows.adjustments(from: saved, to: scattered),
+                       [.size(scattered.size), .position(scattered.origin)])
+    }
+
+    func testFrameChangesSkipRedundantWrites() {
+        let frame = CGRect(x: 30, y: 50, width: 740, height: 600)
+        let moved = frame.offsetBy(dx: 120, dy: 90)
+        XCTAssertEqual(Windows.adjustments(from: frame, to: moved), [.position(moved.origin)])
+        XCTAssertEqual(Windows.adjustments(from: frame, to: frame.offsetBy(dx: 1, dy: 0)), [])
+        let mixed = CGRect(x: 100, y: 45, width: 500, height: 800)
+        XCTAssertEqual(Windows.adjustments(from: frame, to: mixed),
+                       [.size(CGSize(width: 500, height: 600)), .position(mixed.origin), .size(mixed.size)])
+    }
+
     private let screen = Screen(id: "external", area: CGRect(x: 0, y: 0, width: 1200, height: 800))
 
     private func chrome(x: CGFloat = 0, space: String = "work", minimized: Bool = false) -> Slot {

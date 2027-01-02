@@ -14,9 +14,10 @@ const binary = fileURLToPath(new URL("compiled_raycast_swift/swift", assets));
 
 test("Raycast exposes one Rerack command that opens the layout list", async () => {
   const manifest = JSON.parse(await readFile(new URL("../dist/package.json", import.meta.url), "utf8"));
-  assert.deepEqual(manifest.commands.map(({ name, title, mode }) => ({ name, title, mode })), [
-    { name: "layouts", title: "Rerack", mode: "view" },
-  ]);
+  assert.deepEqual(
+    manifest.commands.map(({ name, title, mode }) => ({ name, title, mode })),
+    [{ name: "layouts", title: "Rerack", mode: "view" }],
+  );
 });
 
 test("the extension ships only the icon and the helper compiled by Raycast", async () => {
@@ -87,7 +88,10 @@ test("the Raycast client drives the packaged Swift helper", async (t) => {
   assert.deepEqual(restored.reopen, []);
   assert.equal(restored.unchanged, 5);
   const reopened = JSON.parse(await readFile(active, "utf8"));
-  assert.deepEqual(reopened.layout.windows.filter((slot) => slot.bundle === "demo.Chrome"), [savedChrome]);
+  assert.deepEqual(
+    reopened.layout.windows.filter((slot) => slot.bundle === "demo.Chrome"),
+    [savedChrome],
+  );
 
   // The user should see which app is unavailable on a partial restore.
   layout.layout.windows[0].bundle = "demo.Unavailable";

@@ -13,7 +13,7 @@ Open source. Compiled on your Mac. No account, telemetry or network requests fro
 
 ## Install the Raycast extension
 
-The extension includes Rerack's Swift window manager. To build it locally, use a Mac running macOS 15 or later with [Raycast](https://www.raycast.com/), full [Xcode](https://developer.apple.com/xcode/) with Swift 6, and [Node.js](https://nodejs.org/) 22.22.2 or newer with npm. Open Xcode once to complete setup.
+The extension includes Rerack's Swift window manager. To build it locally, use a Mac running macOS 15 or later with [Raycast](https://www.raycast.com/), full [Xcode](https://developer.apple.com/xcode/) with Swift 6, and [Node.js](https://nodejs.org/) 22.22.2 or newer with npm. For development, Node 26 matches the Raycast repository. Open Xcode once to complete setup.
 
 **First install** — run this in Terminal from the folder where you want to keep the source.
 
@@ -116,13 +116,15 @@ Layouts are owner-only JSON files in `~/Library/Application Support/Rerack/layou
 
 The [Swift core](raycast/swift/Sources/RerackCore/) handles window discovery, permissions, matching, placement, storage and undo. The [root package](Package.swift) compiles the CLI from those sources. The [extension package](raycast/swift/Package.swift) builds the same code through [Raycast’s Swift integration](https://github.com/raycast/extensions-swift-tools). TypeScript and React present Raycast’s lists, forms and actions.
 
-After setup, run `npm --prefix raycast run dev` for live extension development. To check the CLI, the core and the packaged extension, run these commands from the repository root.
+After setup, run `npm --prefix raycast run dev` for live extension development. To check the CLI, the core and the packaged extension, run these commands from the repository root. The extension build generates the Swift bridge types before the TypeScript check.
 
 ```sh
 swift test
 swift build -c release
 ./tests/cli.sh
+npm --prefix raycast run lint
 npm --prefix raycast test
+npm --prefix raycast run typecheck
 ```
 
 The extension test builds the distribution package and exercises its compiled Swift helper. Automated desktop tests use synthetic windows. Try the same simulation in an isolated subshell.

@@ -123,7 +123,7 @@ private final class Directory {
 
     func write<T: Encodable>(_ value: T, file: String, overwrite: Bool) throws {
         if try exists(file), !overwrite {
-            throw RerackError("'\(file.dropLast(5))' already exists. Use --force to replace it.")
+            throw RerackError("'\(file.dropLast(5))' already exists. Choose a different name or replace the saved layout.")
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -212,7 +212,7 @@ final class Store {
 
     func load(_ name: String) throws -> Layout {
         guard let layout = try readLayout(in: "layouts", file: layoutFile(name)) else {
-            throw RerackError("No layout named '\(name)'. Run 'rerack list' or 'rerack save \(name)'.")
+            throw RerackError("No layout named '\(name)'. Refresh your layouts or save a new one.")
         }
         return layout
     }
