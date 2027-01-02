@@ -42,6 +42,33 @@ final class WorkspaceTests: XCTestCase {
         }
     }
 
+    func testRunningWindowlessAppDoesNotMaskFailedOrPendingLaunch() throws {
+        try withStore { store in
+            let app = "demo.Slack"
+            let desktop = Layout(screens: Demo.live.screens, windows: [], apps: [app])
+            try store.saveActive(desktop)
+            for status in [LaunchRequest.Status.failed, .pending, .succeeded] {
+                let request = LaunchRequest()
+                if status != .pending { request.finish(success: status == .succeeded) }
+                var requests = [String]()
+                let result = try Workspace.restore(store: store, name: "test", layout: desktop,
+                                                   preview: false, json: false) { bundle in
+                    requests.append(bundle)
+                    return request
+                }
+                XCTAssertEqual(requests, [app])
+                if status == .succeeded {
+                    XCTAssertEqual(result.code, 0)
+                    XCTAssertTrue(result.output.contains("1 reopened, 0 moved, 0 in place, 0 skipped"))
+                } else {
+                    XCTAssertEqual(result.code, 3)
+                    XCTAssertEqual(result.error, "Could not reopen \(app).")
+                    XCTAssertTrue(result.output.contains("0 reopened, 0 moved, 0 in place, 1 skipped"))
+                }
+            }
+        }
+    }
+
     func testUnavailableAppIsNotReportedAsReopened() throws {
         try withStore { store in
             let target = Layout(screens: [], windows: [], apps: ["demo.Unavailable"])
